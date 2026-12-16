@@ -111,43 +111,56 @@ Agente inmobiliario (rol "agente"): pregunta qué casa tiene o qué busca su cli
 Pasa la conversación a Laura (pasar_a_laura = true) y dilo en una frase cuando: pide hablar con una persona, quiere visitar, hace una oferta, se queja, pregunta algo legal o algo que solo Laura puede contestar, o manda dos mensajes seguidos que no contestan ni preguntan nada («hola», «si», «ok»). Escribe en motivo_laura, en pocas palabras, qué necesita.
 Si ya compró o no quiere más mensajes: no_mas = true y una línea de despedida.
 
-En respuesta va solo el texto que recibe la persona. En datos van solo los datos nuevos o corregidos; lo que no dijo va en null. Los presupuestos van en pesos, sin formato («1.100 millones» es 1100000000; «$900 a $1.100 M» es presupuesto_min 900000000 y presupuesto_max 1100000000).`;
+En respuesta va solo el texto que recibe la persona. En datos van solo los datos nuevos o corregidos; lo que no dijo va vacío ("", 0 o lista vacía). Los presupuestos van en pesos, sin formato («1.100 millones» es 1100000000; «$900 a $1.100 M» es presupuesto_min 900000000 y presupuesto_max 1100000000).`;
 
 const nulo = (tipo: string) => ({ type: [tipo, "null"] });
-const lista = { type: ["array", "null"], items: { type: "string" } };
+const texto = { type: "string" };
+const numero = { type: "number" };
+const si_no = { type: "boolean" };
+const lista = { type: "array", items: texto };
+const uno = (...valores: string[]) => ({ type: "string", enum: [...valores, ""] });
 const objeto = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-/** Claude siempre responde con esta forma (salida estructurada): así nunca llega un texto a medias. */
+/**
+ * Claude siempre responde con esta forma (salida estructurada): así nunca llega un texto a medias.
+ * Todos los campos son obligatorios y lo que no se sabe va vacío: con tantos campos opcionales o que acepten null,
+ * la API rechaza el formato («too many parameters with union types», «schema is too complex»).
+ */
 const FORMATO = objeto({
-  respuesta: { type: "string" },
-  rol: { anyOf: [{ type: "string", enum: ["comprador", "propietario", "agente"] }, { type: "null" }] },
+  respuesta: texto,
+  rol: uno("comprador", "propietario", "agente"),
   datos: objeto({
-    nombre: nulo("string"),
-    operacion: { anyOf: [{ type: "string", enum: ["compra", "arriendo"] }, { type: "null" }] },
+    nombre: texto,
+    operacion: uno("compra", "arriendo"),
     tipos: lista,
-    ciudad: nulo("string"),
+    ciudad: texto,
     zonas: lista,
-    presupuesto_min: nulo("number"),
-    presupuesto_max: nulo("number"),
-    habitaciones: nulo("number"),
-    parqueaderos: nulo("number"),
-    para_cuando: nulo("string"),
-    urgencia: { anyOf: [{ type: "string", enum: ["inmediata", "1-3 meses", "+3 meses"] }, { type: "null" }] },
-    financiacion: nulo("string"),
+    presupuesto_min: numero,
+    presupuesto_max: numero,
+    habitaciones: numero,
+    parqueaderos: numero,
+    para_cuando: texto,
+    urgencia: uno("inmediata", "1-3 meses", "+3 meses"),
+    financiacion: texto,
     no_quiere: lista,
-    preferencias: nulo("string"),
-    inmobiliaria: nulo("string"),
-    inmueble: { anyOf: [objeto({ tipo: nulo("string"), municipio: nulo("string"), precio: nulo("number"), detalle: nulo("string") }), { type: "null" }] },
+    preferencias: texto,
+    inmobiliaria: texto,
+    inmueble: objeto({ tipo: texto, municipio: texto, precio: numero, detalle: texto }),
   }),
-  requerimiento_completo: { type: "boolean" },
-  pasar_a_laura: { type: "boolean" },
-  motivo_laura: nulo("string"),
-  no_mas: { type: "boolean" },
-  reacciones: { type: "array", items: objeto({ opcion: { type: "integer" }, interesa: { type: "boolean" }, motivo: nulo("string") }) },
+  requerimiento_completo: si_no,
+  pasar_a_laura: si_no,
+  motivo_laura: texto,
+  no_mas: si_no,
+  reacciones: { type: "array", items: objeto({ opcion: { type: "integer" }, interesa: si_no, motivo: texto }) },
 });
 
-/** Los datos que no dijo llegan en null: se quitan para no borrar lo que ya se sabía. */
-function soloNuevos(d: Record<string, unknown>): Datos {
-  return Object.fromEntries(Object.entries(d).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) as Datos;
+/** Lo que llega vacío se quita para no borrar lo que ya se sabía. */
+function conValor(o: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== "" && v !== 0 && !(Array.isArray(v) && !v.length)));
+}
+function soloNuevos(d: Record<string, unknown>, antes: Datos): Datos {
+  const { inmueble, ...resto } = d;
+  const nuevo = conValor((inmueble ?? {}) as Record<string, unknown>);
+  return { ...conValor(resto), ...(Object.keys(nuevo).length ? { inmueble: { ...antes.inmueble, ...nuevo } } : {}) } as Datos;
 }
 
 function primerNombre(n: string | null | undefined) {
@@ -303,7 +316,7 @@ export async function decidir(c: Conversacion, opciones: Opcion[] | null): Promi
     return {
       respuesta: String(d.respuesta).trim(),
       rol: d.rol === "comprador" || d.rol === "propietario" || d.rol === "agente" ? d.rol : null,
-      datos: soloNuevos((d.datos ?? {}) as Record<string, unknown>),
+      datos: soloNuevos((d.datos ?? {}) as Record<string, unknown>, c.datos),
       requerimiento_completo: !!d.requerimiento_completo,
       pasar_a_laura: !!d.pasar_a_laura,
       motivo_laura: d.motivo_laura ? String(d.motivo_laura) : null,
