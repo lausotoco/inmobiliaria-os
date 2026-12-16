@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { firmaKapsoValida } from "@/lib/whatsapp";
+import { firmaKapsoValida, idDelTelefono } from "@/lib/whatsapp";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
 import { atenderPersona, lauraEscribio, leToca } from "@/lib/asistente/whatsapp";
 
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ ok: true });
   }
-  const telefono = process.env.WHATSAPP_PHONE_ID;
+  const telefono = idDelTelefono();
   if (telefono && aviso?.phone_number_id && String(aviso.phone_number_id) !== telefono) return NextResponse.json({ ok: true });
 
   const evento = req.headers.get("x-webhook-event") ?? "";

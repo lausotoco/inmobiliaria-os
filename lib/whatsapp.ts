@@ -18,16 +18,21 @@ const GRAPH = `https://graph.facebook.com/${VERSION}`;
 
 const KAPSO = "https://api.kapso.ai/meta/whatsapp/v24.0"; // mismo formato de Meta, otra llave
 
+/** Identificador del número, solo dígitos: un punto o un espacio al pegarlo en Netlify lo dañaría todo. */
+export function idDelTelefono(): string {
+  return (process.env.WHATSAPP_PHONE_ID ?? "").replace(/\D/g, "");
+}
+
 /** Por dónde salen los mensajes: Kapso si hay llave de Kapso; si no, Meta directo. */
 function via(): { base: string; llave: Record<string, string> } | null {
-  const kapso = process.env.KAPSO_API_KEY;
+  const kapso = process.env.KAPSO_API_KEY?.trim();
   if (kapso) return { base: KAPSO, llave: { "X-API-Key": kapso } };
   const token = process.env.WHATSAPP_TOKEN;
   return token ? { base: GRAPH, llave: { Authorization: `Bearer ${token}` } } : null;
 }
 
 export function whatsappConfigurado(): boolean {
-  return !!via() && !!process.env.WHATSAPP_PHONE_ID;
+  return !!via() && !!idDelTelefono();
 }
 
 /** Meta firma cada aviso con la clave secreta de la app (cabecera X-Hub-Signature-256). */
@@ -42,7 +47,7 @@ export function firmaValida(cuerpo: string, cabecera: string | null): boolean {
 
 /** Kapso firma cada aviso con el secreto del webhook (cabecera X-Webhook-Signature, sin prefijo). */
 export function firmaKapsoValida(cuerpo: string, cabecera: string | null): boolean {
-  const secreto = process.env.KAPSO_WEBHOOK_SECRET;
+  const secreto = process.env.KAPSO_WEBHOOK_SECRET?.trim();
   if (!secreto || !cabecera) return false;
   const esperada = createHmac("sha256", secreto).update(cuerpo, "utf8").digest("hex");
   if (cabecera.length !== esperada.length) return false;
@@ -68,7 +73,7 @@ export async function descargarMedia(id: string): Promise<{ datos: ArrayBuffer; 
   const v = via();
   if (!v || !id) return null;
   try {
-    const r = await fetch(`${v.base}/${id}?phone_number_id=${process.env.WHATSAPP_PHONE_ID ?? ""}`, { headers: v.llave });
+    const r = await fetch(`${v.base}/${id}?phone_number_id=${idDelTelefono()}`, { headers: v.llave });
     if (!r.ok) return null;
     const j = await r.json();
     if (!j?.url) return null;
@@ -84,7 +89,7 @@ export type Envio = { ok: boolean; codigo?: number; mensaje?: string };
 
 async function enviar(cuerpo: Record<string, unknown>): Promise<Envio> {
   const v = via();
-  const telefono = process.env.WHATSAPP_PHONE_ID;
+  const telefono = idDelTelefono();
   if (!v || !telefono) return { ok: false, mensaje: "faltan la llave de WhatsApp (KAPSO_API_KEY o WHATSAPP_TOKEN) o WHATSAPP_PHONE_ID en Netlify" };
   try {
     const r = await fetch(`${v.base}/${telefono}/messages`, {

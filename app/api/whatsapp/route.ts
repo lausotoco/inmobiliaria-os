@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { firmaValida } from "@/lib/whatsapp";
+import { firmaValida, idDelTelefono } from "@/lib/whatsapp";
 import { atenderMensaje, type MensajeWa } from "@/lib/videos/whatsapp";
 import { atenderPersona } from "@/lib/asistente/whatsapp";
 
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ ok: true });
   }
-  const telefono = process.env.WHATSAPP_PHONE_ID;
+  const telefono = idDelTelefono();
   for (const entrada of aviso?.entry ?? []) {
     for (const cambio of entrada?.changes ?? []) {
       // Solo los mensajes que llegan. Los que Laura escribe desde la app (smb_message_echoes)
