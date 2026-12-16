@@ -14,6 +14,17 @@ import { atenderPersona, lauraEscribio, leToca } from "@/lib/asistente/whatsapp"
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+// Kapso espera máximo 10 segundos: se le contesta de una vez y el asistente sigue trabajando aparte.
+// waitUntil es de Netlify; si no está (por ejemplo, en el computador), se trabaja antes de contestar.
+type Seguir = (tarea: Promise<unknown>) => void;
+function seguirAparte(): Seguir | null {
+  const contexto = (globalThis as { Netlify?: { context?: { waitUntil?: Seguir } | null } }).Netlify?.context;
+  return contexto?.waitUntil ? (tarea) => contexto.waitUntil!(tarea) : null;
+}
+
+// Lo que espera antes de contestar, por si la persona escribe en varios mensajes seguidos
+const ESPERA = 5000;
+
 export async function POST(req: NextRequest) {
   const crudo = await req.text();
   if (!firmaKapsoValida(crudo, req.headers.get("x-webhook-signature"))) return new NextResponse("Firma no válida", { status: 401 });
@@ -59,6 +70,9 @@ export async function POST(req: NextRequest) {
   const { error: repetido } = await admin.from("whatsapp_mensajes").insert({ id: mensaje.id, numero: mensaje.from, tipo: m.type }).select("id");
   if (repetido) return NextResponse.json({ ok: true });
 
-  await atenderPersona(admin, mensaje, String(aviso?.conversation?.contact_name ?? ""));
+  const nombre = String(aviso?.conversation?.contact_name ?? "");
+  const seguir = seguirAparte();
+  if (seguir) seguir(atenderPersona(admin, mensaje, nombre, ESPERA));
+  else await atenderPersona(admin, mensaje, nombre);
   return NextResponse.json({ ok: true });
 }

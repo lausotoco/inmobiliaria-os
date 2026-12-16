@@ -106,8 +106,24 @@ async function enviar(cuerpo: Record<string, unknown>): Promise<Envio> {
 }
 
 /** Texto normal. Solo llega si la persona escribió en las últimas 24 horas. */
-export function enviarTexto(para: string, texto: string): Promise<Envio> {
-  return enviar({ to: para, type: "text", text: { body: texto.slice(0, 4096), preview_url: true } });
+export function enviarTexto(para: string, texto: string, vistaPrevia = true): Promise<Envio> {
+  return enviar({ to: para, type: "text", text: { body: texto.slice(0, 4096), preview_url: vistaPrevia } });
+}
+
+/** Marca el mensaje como leído y muestra «escribiendo…» hasta que sale la respuesta (máximo 25 segundos). Si falla, no pasa nada. */
+export async function mostrarEscribiendo(idMensaje: string): Promise<void> {
+  const v = via();
+  const telefono = idDelTelefono();
+  if (!v || !telefono || !idMensaje) return;
+  try {
+    await fetch(`${v.base}/${telefono}/messages`, {
+      method: "POST",
+      headers: { ...v.llave, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: idMensaje, typing_indicator: { type: "text" } }),
+    });
+  } catch {
+    // es solo un detalle visual
+  }
 }
 
 /** Mensaje con hasta 3 botones de respuesta (títulos de máximo 20 caracteres). */
