@@ -5,6 +5,10 @@
 //   WHATSAPP_APP_SECRET     clave secreta de la app de Meta (firma de los avisos)
 //   WHATSAPP_VERIFY_TOKEN   palabra que se escribe en Meta al conectar el webhook
 //   WHATSAPP_PLANTILLA_LISTO (opcional) plantilla aprobada para avisar después de 24 h
+// Con Kapso (conecta el mismo número de la app WhatsApp Business, dic 2026) van en cambio:
+//   KAPSO_API_KEY           llave del proyecto en Kapso (reemplaza a WHATSAPP_TOKEN)
+//   KAPSO_WEBHOOK_SECRET    secreto con el que Kapso firma los avisos
+//   WHATSAPP_PHONE_ID       el mismo dato: el identificador que muestra Kapso
 // Solo para el servidor.
 
 import { createHmac, timingSafeEqual } from "crypto";
@@ -12,8 +16,18 @@ import { createHmac, timingSafeEqual } from "crypto";
 const VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v25.0";
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
 
+const KAPSO = "https://api.kapso.ai/meta/whatsapp/v24.0"; // mismo formato de Meta, otra llave
+
+/** Por dónde salen los mensajes: Kapso si hay llave de Kapso; si no, Meta directo. */
+function via(): { base: string; llave: Record<string, string> } | null {
+  const kapso = process.env.KAPSO_API_KEY;
+  if (kapso) return { base: KAPSO, llave: { "X-API-Key": kapso } };
+  const token = process.env.WHATSAPP_TOKEN;
+  return token ? { base: GRAPH, llave: { Authorization: `Bearer ${token}` } } : null;
+}
+
 export function whatsappConfigurado(): boolean {
-  return !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_PHONE_ID;
+  return !!via() && !!process.env.WHATSAPP_PHONE_ID;
 }
 
 /** Meta firma cada aviso con la clave secreta de la app (cabecera X-Hub-Signature-256). */
@@ -24,6 +38,15 @@ export function firmaValida(cuerpo: string, cabecera: string | null): boolean {
   const dada = cabecera.slice(7);
   if (dada.length !== esperada.length) return false;
   return timingSafeEqual(Buffer.from(dada), Buffer.from(esperada));
+}
+
+/** Kapso firma cada aviso con el secreto del webhook (cabecera X-Webhook-Signature, sin prefijo). */
+export function firmaKapsoValida(cuerpo: string, cabecera: string | null): boolean {
+  const secreto = process.env.KAPSO_WEBHOOK_SECRET;
+  if (!secreto || !cabecera) return false;
+  const esperada = createHmac("sha256", secreto).update(cuerpo, "utf8").digest("hex");
+  if (cabecera.length !== esperada.length) return false;
+  return timingSafeEqual(Buffer.from(cabecera), Buffer.from(esperada));
 }
 
 /** "573001234567" → "3001234567" (celular colombiano). Otro país: se deja igual. */
@@ -42,14 +65,14 @@ export function numeroInternacional(numero: string): string | null {
 
 /** Baja un archivo que llegó por WhatsApp (nota de voz, foto…) con su identificador de Meta. */
 export async function descargarMedia(id: string): Promise<{ datos: ArrayBuffer; mime: string } | null> {
-  const token = process.env.WHATSAPP_TOKEN;
-  if (!token || !id) return null;
+  const v = via();
+  if (!v || !id) return null;
   try {
-    const r = await fetch(`${GRAPH}/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+    const r = await fetch(`${v.base}/${id}?phone_number_id=${process.env.WHATSAPP_PHONE_ID ?? ""}`, { headers: v.llave });
     if (!r.ok) return null;
     const j = await r.json();
     if (!j?.url) return null;
-    const f = await fetch(j.url, { headers: { Authorization: `Bearer ${token}` } });
+    const f = await fetch(j.url, { headers: v.llave });
     if (!f.ok) return null;
     return { datos: await f.arrayBuffer(), mime: String(j.mime_type ?? "") };
   } catch {
@@ -60,13 +83,13 @@ export async function descargarMedia(id: string): Promise<{ datos: ArrayBuffer; 
 export type Envio = { ok: boolean; codigo?: number; mensaje?: string };
 
 async function enviar(cuerpo: Record<string, unknown>): Promise<Envio> {
-  const token = process.env.WHATSAPP_TOKEN;
+  const v = via();
   const telefono = process.env.WHATSAPP_PHONE_ID;
-  if (!token || !telefono) return { ok: false, mensaje: "faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_ID en Netlify" };
+  if (!v || !telefono) return { ok: false, mensaje: "faltan la llave de WhatsApp (KAPSO_API_KEY o WHATSAPP_TOKEN) o WHATSAPP_PHONE_ID en Netlify" };
   try {
-    const r = await fetch(`${GRAPH}/${telefono}/messages`, {
+    const r = await fetch(`${v.base}/${telefono}/messages`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { ...v.llave, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...cuerpo }),
     });
     if (r.ok) return { ok: true };

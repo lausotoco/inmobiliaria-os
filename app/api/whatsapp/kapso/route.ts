@@ -1,0 +1,60 @@
+// /api/whatsapp/kapso · los avisos de WhatsApp cuando el número está conectado con Kapso.
+// Kapso conecta el mismo número de la app WhatsApp Business: Laura sigue escribiendo desde su
+// celular y aquí llegan los mensajes, firmados con KAPSO_WEBHOOK_SECRET.
+//  · mensaje de una persona → lo atiende el asistente, si le toca (lib/asistente/whatsapp.ts)
+//  · mensaje que Laura escribió en su celular → el asistente se calla en ese chat
+// Los pedidos de video por WhatsApp no pasan por aquí: necesitan la conexión directa con Meta.
+
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { firmaKapsoValida } from "@/lib/whatsapp";
+import type { MensajeWa } from "@/lib/videos/whatsapp";
+import { atenderPersona, lauraEscribio, leToca } from "@/lib/asistente/whatsapp";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+export async function POST(req: NextRequest) {
+  const crudo = await req.text();
+  if (!firmaKapsoValida(crudo, req.headers.get("x-webhook-signature"))) return new NextResponse("Firma no válida", { status: 401 });
+  const admin = createAdminClient();
+  if (!admin) return NextResponse.json({ ok: true });
+
+  let aviso: any;
+  try {
+    aviso = JSON.parse(crudo);
+  } catch {
+    return NextResponse.json({ ok: true });
+  }
+  const telefono = process.env.WHATSAPP_PHONE_ID;
+  if (telefono && aviso?.phone_number_id && String(aviso.phone_number_id) !== telefono) return NextResponse.json({ ok: true });
+
+  const evento = req.headers.get("x-webhook-event") ?? "";
+  const m = aviso?.message;
+  const k = m?.kapso ?? {};
+  if (!m?.id) return NextResponse.json({ ok: true });
+
+  // Lo que sale: solo importa lo que escribió Laura desde la app
+  if (k.direction === "outbound" || evento === "whatsapp.message.sent") {
+    const para = String(m.to ?? aviso?.conversation?.phone_number ?? "").replace(/\D/g, "");
+    if (k.origin === "business_app" && para) await lauraEscribio(admin, para, String(m.text?.body ?? k.content ?? "mensaje"));
+    return NextResponse.json({ ok: true });
+  }
+  if (evento !== "whatsapp.message.received") return NextResponse.json({ ok: true });
+
+  // La nota de voz llega transcrita por Kapso; si no, se transcribe como siempre
+  const mensaje: MensajeWa = { ...m, from: String(m.from ?? aviso?.conversation?.phone_number ?? "").replace(/\D/g, "") };
+  const voz = String(k.transcript?.text ?? "").trim();
+  if (m.type === "audio" && voz) {
+    mensaje.type = "text";
+    mensaje.text = { body: `[nota de voz] ${voz}` };
+  }
+  if (!mensaje.from || !(await leToca(admin, mensaje))) return NextResponse.json({ ok: true });
+
+  // Si Kapso repite el aviso, el mensaje se atiende una sola vez
+  const { error: repetido } = await admin.from("whatsapp_mensajes").insert({ id: mensaje.id, numero: mensaje.from, tipo: m.type }).select("id");
+  if (repetido) return NextResponse.json({ ok: true });
+
+  await atenderPersona(admin, mensaje, String(aviso?.conversation?.contact_name ?? ""));
+  return NextResponse.json({ ok: true });
+}
