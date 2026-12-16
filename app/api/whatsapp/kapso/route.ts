@@ -42,6 +42,10 @@ export async function POST(req: NextRequest) {
   }
   if (evento !== "whatsapp.message.received") return NextResponse.json({ ok: true });
 
+  // Los chats viejos que Kapso importó al conectar el número no se contestan
+  const hace = Date.now() - Number(m.timestamp ?? 0) * 1000;
+  if (k.origin === "history_sync" || (m.timestamp && hace > 12 * 60 * 60 * 1000)) return NextResponse.json({ ok: true });
+
   // La nota de voz llega transcrita por Kapso; si no, se transcribe como siempre
   const mensaje: MensajeWa = { ...m, from: String(m.from ?? aviso?.conversation?.phone_number ?? "").replace(/\D/g, "") };
   const voz = String(k.transcript?.text ?? "").trim();
