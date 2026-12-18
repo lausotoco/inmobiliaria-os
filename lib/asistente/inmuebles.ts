@@ -41,11 +41,17 @@ const COMUNES = new Set(
     .split(" ")
 );
 
-/** El nombre propio del inmueble: «Casa en Pradera Reservado» → «pradera». */
+const limpia = (x: string) => sinTildes(x).replace(/[^a-z0-9]/g, "");
+
+/**
+ * El nombre propio del inmueble: «Casa en Pradera Reservado» → «pradera». Sale del conjunto, de las
+ * palabras con mayúscula del título o, si el título va en minúscula, de las que también están en el barrio.
+ */
 function nombrePropio(p: Inmueble): string | null {
   const titulo = (p.titulo ?? "").split(/\s+/).slice(1);
-  const candidatas = [...(p.conjunto ?? "").split(/\s+/), ...titulo].filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x));
-  return candidatas.map((x) => sinTildes(x).replace(/[^a-z0-9]/g, "")).find((x) => x.length >= 5 && !COMUNES.has(x)) ?? null;
+  const barrio = new Set((p.barrio ?? "").split(/\s+/).map(limpia));
+  const candidatas = [...(p.conjunto ?? "").split(/\s+/), ...titulo.filter((x) => /^[A-ZÁÉÍÓÚÑ]/.test(x) || barrio.has(limpia(x)))];
+  return candidatas.map(limpia).find((x) => x.length >= 5 && !COMUNES.has(x)) ?? null;
 }
 
 /** Busca por nombre. Solo vale si apunta a un único inmueble. */

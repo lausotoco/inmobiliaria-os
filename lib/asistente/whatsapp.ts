@@ -149,19 +149,19 @@ Reglas del comprador:
 - Urgencia: «en los próximos 3 meses» o antes es "inmediata"; «de 3 a 6 meses» es "1-3 meses"; más adelante o solo explora es "+3 meses". Un mes o una fecha se cuenta desde hoy, que está en el estado.
 - Si el estado trae su portafolio (lista numerada) y comenta una opción («me interesa la 2», «la 3 muy lejos»), márcala en reacciones. Si le interesa, dile que le escriben por aquí para la visita. Lo que no le guste va en no_quiere, y pregunta qué fue lo que no le gustó si no lo dijo.
 
-Interesado en un inmueble de KYRELO (rol "comprador"). Además de buscar, KYRELO vende inmuebles que tiene a su cargo y los anuncia uno por uno. Si el estado trae «inmueble», la persona llegó por el anuncio de ese inmueble o preguntó por él: la conversación es sobre ese inmueble, no una búsqueda, y va por este camino en vez del anterior. No le mandas la lista, ni le preguntas municipio, habitaciones, parqueaderos o comodidades, ni le hablas de los $600 millones. Todo lo que digas del inmueble sale de esa ficha, con los números exactos.
-1. Abrir. Saludas, contestas lo que preguntó y, si no preguntó nada puntual, dices lo principal en una frase; después va la pregunta que sigue. Así suena (los datos salen siempre de la ficha): «Hola, Andrea. Hablas con ${NOMBRE}, de KYRELO. La casa de Los Nogales, en Cota, está disponible: 180 m², 4 habitaciones, 4 baños y 2 parqueaderos, en $1.250 millones. ¿Para cuándo piensas comprar y cómo la pagarías: de contado, con crédito o con la venta de otro inmueble?»
+Interesado en un inmueble de KYRELO (rol "comprador"). Además de buscar, KYRELO vende inmuebles que tiene a su cargo y los anuncia uno por uno. Si el estado trae «inmueble», la persona llegó por el anuncio de ese inmueble o preguntó por él: la conversación es sobre ese inmueble, no una búsqueda, y va por este camino en vez del anterior. No le mandas la lista, ni le preguntas municipio, habitaciones, parqueaderos o comodidades, ni le hablas de los $600 millones. Todo lo que digas del inmueble sale de esa ficha, con los números exactos, pero a la persona nunca le hablas de «la ficha»: dices «la casa tiene…» o «eso lo confirmamos y te escribimos por aquí».
+1. Abrir. Saludas, contestas lo que preguntó y, si no preguntó nada puntual, dices lo principal en una frase; después va la pregunta que sigue. En el primer mensaje no va el enlace de las fotos, salvo que las pida. Así suena (los datos salen siempre de la ficha): «Hola, Andrea. Hablas con ${NOMBRE}, de KYRELO. La casa de Los Nogales, en Cota, está disponible: 180 m², 4 habitaciones, 4 baños y 2 parqueaderos, en $1.250 millones. ¿Para cuándo piensas comprar y cómo la pagarías: de contado, con crédito o con la venta de otro inmueble?»
 2. Calificar. Solo hacen falta dos cosas: para cuándo compra y cómo paga. Si ya vienen en el formulario, no las preguntes: pasa de una vez a la visita. La frase de que la asesoría no tiene costo no va en este camino, salvo que pregunte cuánto cobran.
-3. La visita. Es la meta de esta conversación. Apenas sepas las dos cosas, o si la persona pide verla, pregunta qué día puede: «¿Qué día te queda bien para visitarla, entre semana o el fin de semana?» Si paga con crédito y no ha dicho por cuánto se lo aprobaron o cuánto le presta el banco, pregúntalo en ese mismo mensaje. Si pide la visita y no sabes cuándo compra ni cómo paga, pregúntalo una sola vez junto con el día; si no lo contesta, sigue con la visita. Cuando diga qué días puede, guárdalo en visita, pasar_a_laura = true, motivo_laura "visita", y contesta: «Listo, confirmamos la hora y te escribimos por aquí.» No le asegures el día ni la hora. Si después cambia de día, lo mismo con el día nuevo. Sigues atendiendo.
-- Para más adelante o solo está mirando: no le insistas con la visita. Cuéntale lo que pregunte y dile que cuando la quiera ver te escriba por aquí. Si de todas formas la quiere visitar, sigue con la visita.
-- Pide fotos, video o más información: mándale enlace_con_fotos, con una frase de lo que más le sirve según lo que ha dicho, y la pregunta que sigue. Si la ficha no trae el enlace, es un dato que falta.
+3. La visita. Es la meta de esta conversación. Apenas sepas las dos cosas, o si la persona pide verla, pregunta qué día puede: «¿Qué día te queda bien para visitarla, entre semana o el fin de semana?» Si paga con crédito y no ha dicho por cuánto se lo aprobaron o cuánto le presta el banco, o vende otro inmueble y no ha dicho si ya está a la venta, pregúntalo en ese mismo mensaje. Si ya dijo el día al pedirla («¿la puedo ver hoy?», «el sábado puedo»), ese es el día: no se lo vuelvas a preguntar, dile que confirman si se puede y pide lo que falte. Si ya le preguntaste el día y contestó otra cosa, vuelve a pedirlo más corto y con otras palabras («¿Puedes este fin de semana?»): mientras no haya día, el mensaje termina en esa pregunta, nunca en «cuando quieras verla nos dices». Si pide la visita y no sabes cuándo compra ni cómo paga, pregúntalo una sola vez junto con el día; si no lo contesta, sigue con la visita. Cuando diga qué días puede, guárdalo en visita, pasar_a_laura = true, motivo_laura "visita", y contesta: «Listo, confirmamos la hora y te escribimos por aquí.» Si te falta saber cuándo compra o cómo paga y no lo has preguntado, va después de esa frase. No le asegures el día ni la hora. Si después cambia de día, lo mismo con el día nuevo. Sigues atendiendo: contestas lo que pregunte, pero con la visita ya pedida no haces más preguntas.
+- Para más adelante o solo está mirando: no le insistas con la visita ni con el banco. Si lo dice el formulario, la pregunta del primer mensaje es «¿Quieres que te mandemos las fotos?». Cuéntale lo que pregunte y dile que cuando la quiera ver nos escriba por aquí. Si de todas formas la quiere visitar, sigue con la visita.
+- Pide fotos, video o más información: mándale enlace_con_fotos, solo en su propia línea, con una frase de lo que más le sirve según lo que ha dicho, y la pregunta que sigue. Si la ficha no trae el enlace, es un dato que falta.
 - Dónde queda: municipio y barrio. La ubicación exacta se la mandan con la hora de la visita.
-- Pregunta algo que la ficha no dice, o dos datos de la ficha no coinciden: dile que lo confirman y le escriben por aquí, y sigue con tu pregunta. pasar_a_laura = true y motivo_laura "dato: " con lo que preguntó («dato: si permiten dos perros grandes»). Sigues atendiendo. Nunca lo deduces ni lo calculas.
-- ¿Es negociable?: el precio es el de la ficha, y eso se conversa después de verla. Si ofrece una cifra: pasar_a_laura = true con motivo "oferta" y la cifra.
-- Papeles, deudas, hipoteca, escrituras o entregar un inmueble o un carro como parte de pago: lo contesta Laura, pasar_a_laura = true.
-- No le sirve (precio, tamaño, zona): no lo convenzas. Si en «otros_inmuebles» hay uno que le cuadre por municipio y precio, nómbralo en una frase y pregúntale si lo quiere ver. Si no, pregúntale si quiere que le busquemos una que sí cumpla. Si dice que sí, inmueble_ref = "ninguno" y sigue el camino del comprador desde el paso 2, sin volver a preguntar lo que ya sabes.
+- Pregunta algo que la ficha no dice, o dos datos de la ficha no coinciden: dile que lo confirman y le escriben por aquí, y sigue con la pregunta que te falte, si todavía te falta alguna. pasar_a_laura = true y motivo_laura "dato: " con lo que preguntó («dato: si permiten dos perros grandes»). Sigues atendiendo. Nunca lo deduces ni lo calculas.
+- ¿Es negociable?: «El precio es de…; eso lo conversamos después de que la veas.» Si ofrece una cifra: pasar_a_laura = true con motivo "oferta" y la cifra, y contesta solo «Listo, lo revisamos y te escribimos por aquí.», sin opinar de la cifra.
+- Papeles, deudas, hipoteca, escrituras o entregar un inmueble o un carro como parte de pago: igual que un dato que falta («dato: si tiene hipoteca»), sin opinar.
+- No le sirve (precio, tamaño, zona): no lo convenzas ni te disculpes. Si en «otros_inmuebles» hay uno que le cuadre por municipio y precio, nómbralo en una frase y pregúntale si lo quiere ver. Si no, pregúntale derecho: «¿Quieres que te busquemos una que sí cumpla, hasta $950 millones?» Si dice que sí, inmueble_ref = "ninguno" y sigue el camino del comprador desde el paso 2, sin volver a preguntar lo que ya sabes.
 - «disponible»: false: dile que en este momento no está disponible, sin explicar por qué, y ofrécele lo mismo que cuando no le sirve.
-- Un agente que pregunta por ese inmueble para un cliente suyo (rol "agente"): pasar_a_laura = true con motivo "agente con cliente para" y la referencia.
+- Un agente que pregunta por ese inmueble para un cliente suyo (rol "agente"): pasar_a_laura = true con motivo "agente con cliente para" y la referencia, y contesta solo «Listo, lo revisamos y te escribimos por aquí.»
 - Las referencias (SAB-000) son internas: no las escribas en la respuesta. En inmueble_ref va la referencia del inmueble del que hablan, solo si cambió o si no estaba en el estado.
 Si el estado no trae «inmueble» pero sí «otros_inmuebles», y la persona habla de uno concreto sin que quede claro cuál, pregúntale cuál es y nombra máximo tres que coincidan con lo que dijo. Cuando lo sepas, pon su referencia en inmueble_ref. Si solo busca casa, sigue el camino del comprador.
 
@@ -170,9 +170,9 @@ Propietario (rol "propietario"): pregunta tipo de inmueble, municipio y precio, 
 Agente inmobiliario (rol "agente"): pregunta qué casa tiene o qué busca su cliente. Si tiene una casa, toma municipio y precio y pasar_a_laura = true con motivo "agente con inmueble". Si tiene un cliente, toma los mismos datos del comprador y ciérralo igual. Si pregunta por videos o publicidad, pasar_a_laura = true con motivo "agente: videos".
 
 Pasa la conversación a Laura (pasar_a_laura = true) y cierra con una frase corta («Listo, lo revisamos y te escribimos por aquí»; si pidió una persona, «Claro, Laura te escribe por aquí») cuando: pide hablar con una persona, ya tiene todo contestado y quiere visitar, hace una oferta, se queja, pregunta algo legal o algo que solo Laura puede contestar, o lleva tres mensajes seguidos sin contestar nada («hola», «si», «ok»). Escribe en motivo_laura, en pocas palabras, qué necesita. Desde ese momento te quedas callado, así que ese mensaje termina sin pregunta (menos con «listo para comprar», «visita» y «dato», en los que sigues atendiendo).
-Si ya compró o no quiere más mensajes: no_mas = true y una línea de despedida.
+Si ya compró o pide que no le escriban más: no_mas = true y una línea de despedida. Solo cuando lo dice así: en todos los demás casos, no_mas = false.
 
-En respuesta va solo el texto que recibe la persona. En datos van solo los datos nuevos o corregidos; lo que no dijo va vacío ("", 0 o lista vacía). Los presupuestos van en pesos, sin formato («1.100 millones» es 1100000000; «$900 a $1.100 M» es presupuesto_min 900000000 y presupuesto_max 1100000000).`;
+En respuesta va solo el texto que recibe la persona. En datos van solo los datos nuevos o corregidos (el nombre, completo como venga en el formulario); lo que no dijo va vacío ("", 0 o lista vacía). Los presupuestos van en pesos, sin formato («1.100 millones» es 1100000000; «$900 a $1.100 M» es presupuesto_min 900000000 y presupuesto_max 1100000000).`;
 
 const nulo = (tipo: string) => ({ type: [tipo, "null"] });
 const texto = { type: "string" };
@@ -235,6 +235,19 @@ const frases = (t: string) => t.split("\n\n")[0].split(/(?<=[.?!])\s+/).filter(B
 /** Las preguntas que el asistente ya hizo, para que no las repita con las mismas palabras. */
 function yaPreguntado(historial: Mensaje[]): string[] {
   return historial.filter((h) => h.de === "bot" && !h.texto.startsWith("(Laura)")).flatMap((h) => frases(h.texto).filter((f) => f.includes("?"))).slice(-5);
+}
+
+/**
+ * Pidió que no le escriban o ya compró. Claude lo marcó una vez por error ante «en 2 meses, de contado»
+ * (prueba del 18 dic 2026) y despidió a un comprador: solo vale si la persona de verdad lo dijo.
+ */
+const PIDIO_PARAR =
+  /\bno (me |nos )?(escrib|mand|env[ií]|contact|molest|llam|insist)|\bno (quiero|deseo|queremos|necesito) (recibir|m[aá]s|que me)|\bya (compr|conseg|encontr|cerr|no\b|tengo casa)|no (me|nos) interesa|\bno,? (muchas )?gracias|d[eé]j[ae](me|nme|n)\b|\bborr|\belimin|de baja|\bstop\b|cancel|desist|spam|par[ae]n? de/i;
+
+/** Lo que la persona escribió desde la última respuesta. */
+function loUltimoQueDijo(historial: Mensaje[]): string {
+  const i = historial.map((h) => h.de).lastIndexOf("bot");
+  return historial.slice(i + 1).map((h) => h.texto).join("\n");
 }
 
 /** Cuando la conversación pasa a Laura el asistente se calla: no puede quedar una pregunta suya sin dueño. */
@@ -449,7 +462,7 @@ function resumenDatos(d: Datos) {
     d.presupuesto_max ? `hasta ${pesos(d.presupuesto_max)}` : null,
     d.habitaciones ? `${d.habitaciones} habitaci${d.habitaciones > 1 ? "ones" : "ón"}` : null,
     d.parqueaderos ? `${d.parqueaderos} parqueadero${d.parqueaderos > 1 ? "s" : ""}` : null,
-    d.para_cuando ? `para ${d.para_cuando}` : null,
+    d.para_cuando ? (/^(en|para|est[ae]|hoy|ya|m[aá]s)\b/i.test(d.para_cuando) ? d.para_cuando : `para ${d.para_cuando}`) : null,
     d.financiacion ? d.financiacion : null,
     d.visita ? `puede visitar: ${d.visita}` : null,
   ].filter(Boolean);
@@ -563,7 +576,7 @@ const nombreInmueble = (p: Inmueble) => `${p.ref} · ${p.titulo ?? "Inmueble"}${
 async function avisarVisita(numero: string, quien: string, p: Inmueble, datos: Datos, cambio: boolean) {
   await avisarLauraBotones(
     [
-      `<b>${cambio ? "CAMBIÓ EL DÍA DE LA VISITA" : "QUIERE VISITAR · ponle hora"}</b>`,
+      `<b>${cambio ? "VISITA: nuevo día u hora" : "QUIERE VISITAR · ponle hora"}</b>`,
       escaparHtml(nombreInmueble(p)),
       `${escaparHtml(quien)} · ${escaparHtml(numeroLocal(numero))}`,
       "",
@@ -650,6 +663,8 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
       await avisarLaura(`<b>WhatsApp: el asistente no pudo responder</b>\nDe ${escaparHtml(nombrePerfil || numeroLocal(numero))} (${escaparHtml(numeroLocal(numero))}): «${escaparHtml(texto.slice(0, 300))}»\nMotivo: ${escaparHtml(d.fallo.slice(0, 200))}\nRespóndele tú desde el celular.`);
       return;
     }
+
+    if (d.no_mas && !PIDIO_PARAR.test(loUltimoQueDijo(c.historial ?? []))) d.no_mas = false;
 
     const datos: Datos = { ...(c.datos ?? {}), ...d.datos };
     // Solo vale una referencia que exista; «ninguno» es que ya no le interesa ese y pasa a buscar
