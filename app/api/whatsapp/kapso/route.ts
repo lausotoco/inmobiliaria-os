@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
     mensaje.type = "text";
     mensaje.text = { body: `[nota de voz] ${voz}` };
   }
+  if (m.type === "audio" && !voz && k.media_url) (mensaje as { kapso_media_url?: string }).kapso_media_url = String(k.media_url);
   if (!mensaje.from || !(await leToca(admin, mensaje))) return NextResponse.json({ ok: true });
 
   // Si Kapso repite el aviso, el mensaje se atiende una sola vez

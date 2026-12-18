@@ -85,6 +85,19 @@ export async function descargarMedia(id: string): Promise<{ datos: ArrayBuffer; 
   }
 }
 
+/** Un archivo que Kapso ya guardó (llega en kapso.media_url del aviso). */
+export async function descargarDeKapso(url: string): Promise<{ datos: ArrayBuffer; mime: string } | null> {
+  const v = via();
+  if (!v || !/^https:\/\/[a-z0-9.-]*kapso\.ai\//i.test(url)) return null;
+  try {
+    const f = await fetch(url, { headers: v.llave });
+    if (!f.ok) return null;
+    return { datos: await f.arrayBuffer(), mime: f.headers.get("content-type") ?? "" };
+  } catch {
+    return null;
+  }
+}
+
 export type Envio = { ok: boolean; codigo?: number; mensaje?: string };
 
 async function enviar(cuerpo: Record<string, unknown>): Promise<Envio> {
