@@ -33,7 +33,7 @@ const disponible = (p: Inmueble) => p.estado === "disponible";
 /** Los que se pueden nombrar sin que la persona traiga la referencia. */
 export const enVitrina = (todos: Inmueble[]) => todos.filter((p) => p.publicada_web && disponible(p));
 
-const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const sinTildes = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 // Palabras de un título que no distinguen un inmueble de otro
 const COMUNES = new Set(

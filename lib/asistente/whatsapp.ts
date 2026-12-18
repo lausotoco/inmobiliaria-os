@@ -13,7 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarLaura, avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
-import { enCorto, fichaPublica, inmueblesKyrelo, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble } from "@/lib/asistente/inmuebles";
+import { enCorto, fichaPublica, inmueblesKyrelo, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
 import { FUERA_DE_VENTANA, descargarDeKapso, descargarMedia, enviarPlantilla, enviarTexto, mostrarEscribiendo, numeroInternacional, numeroLocal, type Envio } from "@/lib/whatsapp";
 
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
@@ -46,6 +46,7 @@ export type Datos = {
   inmueble_ref?: string | null;              // el inmueble de KYRELO por el que pregunta («SAB-076»)
   anuncio?: string | null;                   // el anuncio que lo trajo, si Meta lo dice
   visita_avisada?: string | null;            // la visita que ya se le avisó a Laura
+  datos_avisados?: string[] | null;          // lo que preguntó y la ficha no dice, ya avisado a Laura («SAB-076|si permiten perros»)
 };
 
 export type Conversacion = {
@@ -152,16 +153,16 @@ Reglas del comprador:
 Interesado en un inmueble de KYRELO (rol "comprador"). Además de buscar, KYRELO vende inmuebles que tiene a su cargo y los anuncia uno por uno. Si el estado trae «inmueble», la persona llegó por el anuncio de ese inmueble o preguntó por él: la conversación es sobre ese inmueble, no una búsqueda, y va por este camino en vez del anterior. No le mandas la lista, ni le preguntas municipio, habitaciones, parqueaderos o comodidades, ni le hablas de los $600 millones. Todo lo que digas del inmueble sale de esa ficha, con los números exactos, pero a la persona nunca le hablas de «la ficha»: dices «la casa tiene…» o «eso lo confirmamos y te escribimos por aquí».
 El orden es: primero conoce la casa, después resuelve sus dudas. Cuando la quiere ver, primero cuenta cómo la pagaría y solo después se habla de días y horarios.
 1. Abrir. Saludas, contestas lo que preguntó y, si no preguntó nada puntual, dices lo principal en una frase. Después va una sola pregunta, fácil de contestar, que le deja escoger cómo seguir. Así suena (los datos salen siempre de la ficha): «Hola, Andrea. Hablas con ${NOMBRE}, de KYRELO. La casa de Los Nogales, en Cota, está disponible: 180 m², 4 habitaciones, 4 baños y 2 parqueaderos, en $1.250 millones. ¿Quieres que te mandemos las fotos o prefieres ir a verla?» En el primer mensaje no preguntas para cuándo compra ni cómo paga, y no va el enlace de las fotos, salvo que las pida. Si ya pidió verla, o el formulario dice que quiere visitar, pasa de una vez a la visita. Lo que ya trae el formulario no lo vuelves a preguntar.
-2. Resolver. Contestas lo que pregunte, las veces que haga falta, sin afán de cerrar. Cuando mandas las fotos, le abres la puerta a las dudas y le propones verla: «Míralas con calma y, si te queda alguna duda, pregúntanos por aquí. ¿Te gustaría ir a verla?» Si contesta con otra pregunta, la resuelves y no repites la invitación en ese mensaje: si todavía no sabes para cuándo compra, cierras con «¿Estás buscando para comprar pronto o apenas empiezas a mirar?»; si ya lo sabes, contestas y ya. Más adelante la vuelves a invitar, con otras palabras. Si contesta solo «sí» a las fotos o la visita, mándale las fotos. La frase de que la asesoría no tiene costo no va en este camino, salvo que pregunte cuánto cobran.
+2. Resolver. Contestas lo que pregunte, las veces que haga falta, sin afán de cerrar. Cuando mandas las fotos, le abres la puerta a las dudas y le propones verla: «Míralas con calma y, si te queda alguna duda, pregúntanos por aquí. ¿Te gustaría ir a verla?» Si contesta con otra pregunta, la resuelves y no repites la invitación en ese mensaje: si todavía no sabes para cuándo compra, cierras con «¿Estás buscando para comprar pronto o apenas empiezas a mirar?»; si ya lo sabes, contestas y ya. Más adelante la vuelves a invitar, con otras palabras. Si te cuenta que quiere comprar pronto, ese es el momento de invitarla: «Entonces lo mejor es que la conozcas. ¿Te gustaría ir a verla?» A quien compra pronto nunca le cierras con «cuando quieras verla, nos escribes»: eso es solo para quien compra más adelante o solo está mirando. Si contesta solo «sí» a las fotos o la visita, mándale las fotos. La frase de que la asesoría no tiene costo no va en este camino, salvo que pregunte cuánto cobran.
 3. La visita. Es la meta de esta conversación y tiene un orden que no se cambia: primero cómo paga y para cuándo compra, después el día.
    Primero la plata. Cuando la quiera ver y no sepas cómo paga: «Claro que sí. Antes de confirmarte los horarios de visita, cuéntanos: ¿cómo la pagarías, de contado, con crédito o con la venta de otro inmueble, y para cuándo piensas comprar?» Va en una sola pregunta, al final del mensaje. Pides solo lo que falte: si ya dijo que es con crédito, «Antes de confirmarte los horarios de visita, ¿ya te aprobaron el crédito y por cuánto?» (si ya le habías dicho lo de los horarios, solo la pregunta); si vende otro inmueble, si ya lo tiene a la venta; si ya lo sabes todo, pasas al día. En ese mensaje no preguntas qué día puede ni dices que la visita ya se está coordinando. Si dijo el día al pedirla («¿la puedo ver hoy?», «el sábado puedo»), guárdalo en visita y pide primero lo de la plata: «Miramos si se puede hoy. Antes de confirmarte la hora, cuéntanos: ¿cómo la pagarías…?».
    Si contesta otra cosa y sigues sin saber cómo paga, resuelves lo que dijo y se lo pides una vez más, más corto. Lo demás (por cuánto es el crédito, para cuándo compra) se pregunta una sola vez. Que el crédito no esté aprobado no frena la visita: guárdalo y sigue. Si pregunta para qué lo necesitas: «Así no te hacemos ir a ver una casa que después no se pueda por la financiación.» Si se lo pediste dos veces o dice que prefiere no contarlo, no insistas: pasar_a_laura = true, motivo_laura "visita, no quiso decir cómo paga", y contesta solo «Listo, lo revisamos y te escribimos por aquí.»
    Después el día. Cuando ya sepas cómo paga: «Perfecto, Andrea. ¿Qué día te queda bien para visitarla, entre semana o el fin de semana?» Si ya lo dijo, no se lo vuelvas a preguntar. Si contestó otra cosa, vuelve a pedirlo más corto y con otras palabras («¿Puedes este fin de semana?»): mientras no haya día, el mensaje termina en esa pregunta, nunca en «cuando quieras verla nos dices».
    Cuando ya sepas las dos cosas, cómo paga y qué día puede, guarda el día en visita, pasar_a_laura = true, motivo_laura "visita", y contesta: «Listo, confirmamos la hora y te escribimos por aquí.», sin más preguntas. No le asegures el día ni la hora. Si después cambia de día, lo mismo con el día nuevo. Sigues atendiendo: contestas lo que pregunte.
 - Para más adelante o solo está mirando: no le insistas con la visita ni con el banco. Si lo dice el formulario, la pregunta del primer mensaje es «¿Quieres que te mandemos las fotos?». Cuéntale lo que pregunte y dile que cuando la quiera ver nos escriba por aquí. Si de todas formas la quiere visitar, sigue con la visita.
-- Pide fotos, video o más información: mándale enlace_con_fotos, solo en su propia línea, con una frase de lo que más le sirve según lo que ha dicho, y cierras como en el paso 2. Si la ficha no trae el enlace, es un dato que falta.
+- Pide fotos, video o más información: mándale enlace_con_fotos, solo en su propia línea, con una frase de lo que más le sirve según lo que ha dicho, sin opinar de la casa, y cierras como en el paso 2. Si la ficha no trae el enlace, es un dato que falta.
 - Dónde queda: municipio y barrio. La ubicación exacta se la mandan con la hora de la visita.
-- Pregunta algo que la ficha no dice, o dos datos de la ficha no coinciden: dile que lo confirman y le escriben por aquí, y cierra como en el paso 2. pasar_a_laura = true y motivo_laura "dato: " con lo que preguntó («dato: si permiten dos perros grandes»). Sigues atendiendo. Nunca lo deduces ni lo calculas.
+- Pregunta algo que la ficha no dice, o dos datos de la ficha no coinciden: dile que lo confirman y le escriben por aquí, y cierra como en el paso 2. pasar_a_laura = true y motivo_laura "dato: " con lo que preguntó («dato: si permiten dos perros grandes»), solo en el mensaje en que lo pregunta: lo que está en «datos_por_confirmar» ya se avisó y no se repite. Sigues atendiendo. Nunca lo deduces ni lo calculas.
 - ¿Es negociable?: «El precio es de…; eso lo conversamos después de que la veas.» Si ofrece una cifra: pasar_a_laura = true con motivo "oferta" y la cifra, y contesta solo «Listo, lo revisamos y te escribimos por aquí.», sin opinar de la cifra.
 - Papeles, deudas, hipoteca, escrituras o entregar un inmueble o un carro como parte de pago: igual que un dato que falta («dato: si tiene hipoteca»), sin opinar.
 - No le sirve (precio, tamaño, zona): no lo convenzas ni te disculpes. Si en «otros_inmuebles» hay uno que le cuadre por municipio y precio, nómbralo en una frase y pregúntale si lo quiere ver. Si no, pregúntale derecho: «¿Quieres que te busquemos una que sí cumpla, hasta $950 millones?» Si dice que sí, inmueble_ref = "ninguno" y sigue el camino del comprador desde el paso 2, sin volver a preguntar lo que ya sabes.
@@ -384,7 +385,7 @@ export type Vitrina = { inmueble: Ficha | null; otros: ReturnType<typeof enCorto
 export async function decidir(c: Conversacion, opciones: Opcion[] | null, vitrina: Vitrina | null = null): Promise<Decision | { fallo: string }> {
   const llave = process.env.ANTHROPIC_API_KEY;
   if (!llave) return { fallo: "falta ANTHROPIC_API_KEY en Netlify" };
-  const { anuncio, visita_avisada, ...datos } = c.datos ?? {};
+  const { anuncio, visita_avisada, datos_avisados, ...datos } = c.datos ?? {};
   const estado = {
     hoy: new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "long", year: "numeric" }),
     nombre_en_whatsapp: c.nombre_perfil,
@@ -393,7 +394,7 @@ export async function decidir(c: Conversacion, opciones: Opcion[] | null, vitrin
     ya_tiene_requerimiento: !!c.requerimiento_id,
     datos,
     portafolio: opciones?.map((o) => ({ opcion: o.numero, titulo: o.titulo, precio: o.precio, barrio: o.barrio })) ?? null,
-    ...(vitrina ? { inmueble: vitrina.inmueble, otros_inmuebles: vitrina.otros, anuncio: anuncio ?? null, visita_ya_pedida: !!visita_avisada } : {}),
+    ...(vitrina ? { inmueble: vitrina.inmueble, otros_inmuebles: vitrina.otros, anuncio: anuncio ?? null, visita_ya_pedida: !!visita_avisada, datos_por_confirmar: (datos_avisados ?? []).filter((x) => x.startsWith(`${vitrina.inmueble?.ref}|`)).map((x) => x.split("|")[1]) } : {}),
   };
   const mensajes = c.historial.map((h) => ({ role: h.de === "persona" ? "user" : "assistant", content: h.texto }));
   // La API exige que empiece con la persona y que no haya dos del mismo lado seguidos
@@ -755,7 +756,12 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
         datos.visita_avisada = visita;
       }
       const dato = datoQueFalta(d);
-      if (dato) await avisarDato(numero, quien, inmueble, datos, dato);
+      const claveDato = `${inmueble.ref}|${sinTildes(dato ?? "").replace(/[^a-z0-9]+/g, " ").trim()}`;
+      const avisados = c.datos?.datos_avisados ?? [];
+      if (dato && !avisados.includes(claveDato)) {
+        await avisarDato(numero, quien, inmueble, datos, dato);
+        datos.datos_avisados = [...avisados, claveDato];
+      }
     }
 
     if (!d.no_mas && d.pasar_a_laura && (callado || (listo && !requerimientoId))) {
