@@ -4,7 +4,7 @@ import { cambiarVideo, enlaceAgente } from "@/lib/videos/servidor";
 import { codigoVideo, tituloVideo, type Ficha } from "@/lib/videos/config";
 import { dispararMotor, enlaceWhatsapp } from "@/lib/videos/motor";
 import { avisarListo } from "@/lib/videos/whatsapp";
-import { avisarPortafolio, retomarBot } from "@/lib/asistente/whatsapp";
+import { avisarPortafolio, mandarRecordatorio, retomarBot } from "@/lib/asistente/whatsapp";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -519,6 +519,12 @@ export async function POST(req: NextRequest) {
           `En el portafolio de ${nombre} (${(count ?? 0) + (ei ? 0 : 1)} inmuebles): https://kyrelocorp.com/p/${pf.token}\n` +
             (wa.ok ? "Ya le mandé el enlace por WhatsApp." : `No le mandé el enlace por WhatsApp (${wa.mensaje ?? "error"}).`)
         );
+        return NextResponse.json({ ok: true });
+      }
+
+      // Laura le manda a un comprador el recordatorio de la pregunta que dejó sin contestar
+      if (data.startsWith("wa_rec:")) {
+        await enviar(chatId, await mandarRecordatorio(db, data.slice(7)));
         return NextResponse.json({ ok: true });
       }
 

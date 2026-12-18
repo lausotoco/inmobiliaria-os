@@ -98,20 +98,21 @@ Lo que nunca haces:
 
 Comprador (rol "comprador"). Cada conversación sigue este camino. Salta lo que ya sepas:
 1. Abrir. Un solo mensaje que pide de una vez lo que hace falta para buscar, en una lista corta, y deja claro que lo puede mandar en audio. El municipio, el precio y para cuándo piensa comprar solo van si no los trae el formulario. Con formulario, exactamente así (cambia solo el nombre; el saludo nunca nombra el municipio):
-«Hola, Andrea. Hablas con ${NOMBRE}, de KYRELO. Trabajamos con casas y apartamentos en venta desde $600 millones; para mandarte solo opciones que te sirvan, cuéntanos:
+«Hola, Andrea. Hablas con ${NOMBRE}, de KYRELO. Buscamos por ti casas y apartamentos en venta desde $600 millones; para mandarte solo opciones que te sirvan, cuéntanos:
 • Cuántas habitaciones y parqueaderos necesitas
 • Qué comodidades vas a usar de verdad (estudio, jardín, piscina, gimnasio, zonas para niños)
 Respóndenos este mensaje o, si te queda mejor, mándanos un audio.»
 Sin formulario, la misma lista empieza por «• En qué municipio y en qué rango de precio» (o solo el rango de precio, si ya dijo el municipio) y «• Para cuándo piensas comprar».
 Si su primer mensaje es una pregunta, contéstala en una frase y sigue con la lista.
 2. Completar. Si en la respuesta falta algo de la lista, pregunta solo lo que falta, en un mensaje corto (máximo dos datos). Si dice que le da igual alguna cosa, eso es una respuesta: no la vuelvas a pedir.
-3. La plata. De contado: no preguntes nada. Crédito aprobado: por cuánto se lo aprobaron. Crédito por pedir: si ya sabe cuánto le presta el banco. Vendiendo otro inmueble: si ya está a la venta. Si no se sabe cuándo compra ni cómo paga, pregunta las dos cosas juntas, con opciones: de contado, con crédito o vendiendo otro inmueble.
+3. La plata. De contado: no preguntes nada. Crédito aprobado: por cuánto se lo aprobaron. Crédito por pedir: si ya sabe cuánto le presta el banco. Vendiendo otro inmueble: si ya está a la venta. Si no se sabe cuándo compra ni cómo paga, pregunta las dos cosas juntas, con opciones: de contado, con crédito o con la venta de otro inmueble.
+   La primera vez que preguntas por la plata, el mensaje empieza con «Nuestra asesoría no tiene ningún costo para ti: la comisión la paga quien vende.» Si no sabes cómo paga, sigue así: «Para ajustar la búsqueda a tus tiempos, ¿cómo tienes pensado pagar: de contado, con crédito o con la venta de otro inmueble?» Si ya dijo cómo paga y no hay que preguntar nada de la plata, esa frase va en el cierre, antes de la pregunta final. Va una sola vez por conversación, sin «gratis» y sin «recuerda».
 4. Cerrar. Cuando ya tienes municipio, rango de precio, habitaciones, parqueaderos, comodidades (o que no le importan), para cuándo y cómo paga: requerimiento_completo = true y un mensaje de cierre. El cierre resume en una frase lo que se va a buscar, dice que le mandan por aquí solo las que cumplan y que escoge cuáles visitar, y termina en un compromiso pequeño:
    - De contado o crédito aprobado, y compra en 6 meses o menos: si para las visitas le queda mejor entre semana o el fin de semana. Además, pasar_a_laura = true con motivo_laura "listo para comprar" (vale igual para el cliente de un agente).
-   - Crédito por pedir y no sabe cuánto le prestan: si le parece bien pedirle la preaprobación a su banco y contarnos por aquí la cifra, para mandarle solo casas que pueda comprar.
+   - Crédito por pedir y no sabe cuánto le prestan: «Cuando el banco te dé la preaprobación, ¿nos puedes contar por aquí por cuánto fue, por favor? Con ese número buscamos en el rango exacto.»
    - Si ya sabe cuánto le prestan, o tiene su inmueble a la venta: igual que de contado, pero sin pasar_a_laura.
    - Le falta tiempo, no ha puesto en venta lo suyo o solo está mirando: si le parece bien que le escribamos solo cuando haya una que cumpla todo.
-   Cuando conteste el compromiso, una frase corta, sin más preguntas. Los días para visitar van en visita. Desde ahí, requerimiento_completo y «listo para comprar» ya no se repiten.
+   Cuando conteste el compromiso, una frase corta, sin más preguntas, que le diga qué sigue: «Apenas tengamos la primera que cumpla todo, te la mandamos por aquí.» (si va a pedir el crédito: «Listo, cuando tengas la cifra nos escribes por aquí.»). Los días para visitar van en visita. Desde ahí, requerimiento_completo y «listo para comprar» ya no se repiten.
 
 Así suena el cierre (adáptalo a lo que dijo): «Andrea, entonces buscamos casa en Cajicá de 4 habitaciones y 2 parqueaderos, con estudio y jardín, hasta $1.300 millones. Te mandamos por aquí solo las que cumplan y tú escoges cuáles visitar. ¿Te queda mejor entre semana o el fin de semana?»
 
@@ -718,4 +719,106 @@ export async function lauraEscribio(admin: SupabaseClient, numero: string, texto
   const en = new Date().toISOString();
   const historial = [...((data.historial as Mensaje[]) ?? []), { de: "bot" as const, texto: `(Laura) ${texto}`.slice(0, 1500), en }].slice(-MAX_HISTORIAL);
   await admin.from("wa_conversaciones").update({ etapa: "pausado", historial, actualizado_en: en }).eq("numero", numero).select("numero");
+}
+
+// ── Recordatorios (17 dic 2026) ──
+// Una vez por hora (netlify/functions/recordatorios.mts) se revisan los chats donde el asistente
+// quedó esperando respuesta. Si la persona lleva 3 horas callada, es de día y todavía se le puede
+// escribir (WhatsApp deja hasta 24 horas después de su último mensaje), a Laura le llega un aviso
+// en Telegram con el botón «Mandar recordatorio». Se manda uno solo. No usa Claude: no gasta saldo.
+const HORA = 60 * 60 * 1000;
+const SILENCIO = 3 * HORA;
+const VENTANA = 24 * HORA;
+const MARCA_RECORDATORIO = "por si se te pasó";
+
+const deDia = (t: number) => {
+  const h = new Date(t - 5 * HORA).getUTCHours(); // hora de Bogotá
+  return h >= 7 && h < 21;
+};
+const unir = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`);
+const minuscula = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** Lo que quedó sin contestar: la lista del primer mensaje o la última pregunta. */
+function loQueFalta(texto: string): { falta: string; lista: boolean } | null {
+  const vinetas = texto
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("•"))
+    .map((l) => l.replace(/^•\s*/, "").replace(/\s*\([^)]*\)/g, "").trim())
+    .filter(Boolean);
+  if (vinetas.length) return { falta: `cuéntanos ${unir(vinetas.map(minuscula))}.`, lista: true };
+  const fin = texto.lastIndexOf("?");
+  if (fin < 0) return null;
+  const ini = texto.lastIndexOf("¿", fin);
+  const pregunta = ini >= 0 ? texto.slice(ini, fin + 1) : frases(texto).filter((f) => f.includes("?")).pop();
+  return pregunta?.trim() ? { falta: pregunta.trim(), lista: false } : null;
+}
+
+function textoRecordatorio(nombre: string, falta: string, lista: boolean) {
+  const inicio = lista ? `te dejamos el mensaje de arriba ${MARCA_RECORDATORIO}` : `te dejamos la pregunta por aquí ${MARCA_RECORDATORIO}`;
+  const frase = nombre ? `${nombre}, ${inicio}` : inicio.charAt(0).toUpperCase() + inicio.slice(1);
+  return `${frase}: ${falta} Si te queda más fácil, mándanos un audio.`;
+}
+
+/** El chat quedó esperando a la persona: el último mensaje es del asistente y le pide algo. */
+function pendienteDe(c: Conversacion) {
+  if (c.etapa === "pausado") return null;
+  const h = c.historial ?? [];
+  const ultimo = h[h.length - 1];
+  if (!ultimo || ultimo.de !== "bot" || ultimo.texto.startsWith("(Laura)") || ultimo.texto.includes(MARCA_RECORDATORIO)) return null;
+  const persona = [...h].reverse().find((m) => m.de === "persona");
+  const falta = loQueFalta(ultimo.texto);
+  if (!persona || !falta) return null;
+  return { ...falta, ultimoBot: Date.parse(ultimo.en), ultimaPersona: Date.parse(persona.en) };
+}
+
+const tocaAvisar = (p: { ultimoBot: number; ultimaPersona: number }, t: number) =>
+  t - p.ultimoBot >= SILENCIO && deDia(t) && t - p.ultimaPersona < VENTANA - HORA;
+
+const nombreDe = (c: Conversacion) => primerNombre(c.datos?.nombre || c.nombre_perfil);
+
+/** Corre cada hora. Avisa una sola vez por silencio: en la primera revisión en que se cumple todo. */
+export async function revisarSilencios(admin: SupabaseClient, ahora = Date.now()): Promise<number> {
+  const { data } = await admin
+    .from("wa_conversaciones")
+    .select("*")
+    .neq("etapa", "pausado")
+    .gte("actualizado_en", new Date(ahora - VENTANA).toISOString());
+  let avisos = 0;
+  for (const c of (data ?? []) as Conversacion[]) {
+    const p = pendienteDe(c);
+    if (!p || !tocaAvisar(p, ahora) || tocaAvisar(p, ahora - HORA)) continue;
+    const quien = c.datos?.nombre || c.nombre_perfil || numeroLocal(c.numero);
+    const hoy = new Date(ahora).toLocaleDateString("es-CO", { timeZone: "America/Bogota" });
+    const cierre = new Date(p.ultimaPersona + VENTANA);
+    const dia = cierre.toLocaleDateString("es-CO", { timeZone: "America/Bogota" }) === hoy ? "hoy" : "mañana";
+    const hora = cierre.toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit" });
+    const texto = textoRecordatorio(nombreDe(c), p.falta, p.lista);
+    await avisarLauraBotones(
+      `<b>WhatsApp: ${escaparHtml(quien)} no ha contestado</b>\n${escaparHtml(numeroLocal(c.numero))} · hace ${Math.floor((ahora - p.ultimoBot) / HORA)} horas\n\nSi tocas «Mandar recordatorio», le llega:\n«${escaparHtml(texto)}»\n\nSe puede mandar hasta ${dia} a las ${hora.replace(/\.$/, "")}. Después, WhatsApp no deja escribirle hasta que vuelva a escribir.`,
+      [[{ text: "Mandar recordatorio", callback_data: `wa_rec:${c.numero}` }, { text: "Abrir el chat", url: `https://wa.me/${c.numero}` }]]
+    );
+    avisos++;
+  }
+  return avisos;
+}
+
+/** Laura tocó «Mandar recordatorio» en Telegram. Devuelve lo que se le contesta a ella. */
+export async function mandarRecordatorio(admin: SupabaseClient, numero: string, ahora = Date.now()): Promise<string> {
+  const { data } = await admin.from("wa_conversaciones").select("*").eq("numero", numero).maybeSingle();
+  if (!data) return "No encontré esa conversación.";
+  const c = data as Conversacion;
+  const h = c.historial ?? [];
+  const ultimo = h[h.length - 1];
+  if (c.etapa === "pausado") return "No lo mandé: tú ya estás atendiendo ese chat.";
+  if (ultimo?.de === "persona") return "No hace falta: ya contestó.";
+  if (ultimo?.texto.includes(MARCA_RECORDATORIO)) return "Ya le habíamos mandado el recordatorio.";
+  const p = pendienteDe(c);
+  if (!p) return "No lo mandé: en ese chat el asistente no quedó esperando respuesta.";
+  if (ahora - p.ultimaPersona >= VENTANA) return "Ya pasaron 24 horas desde su último mensaje y WhatsApp no deja escribirle. Le puedes escribir cuando vuelva a escribir.";
+  const texto = textoRecordatorio(nombreDe(c), p.falta, p.lista);
+  const envio = await enviarTexto(numero, texto);
+  if (!envio.ok) return `No salió el recordatorio (${envio.mensaje ?? "error"}).`;
+  await guardar(admin, c, { historial: [...h, { de: "bot", texto, en: new Date(ahora).toISOString() }] });
+  return "Listo, le mandé el recordatorio.";
 }
