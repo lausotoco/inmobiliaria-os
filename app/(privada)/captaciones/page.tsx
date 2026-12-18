@@ -246,6 +246,20 @@ export default function CaptacionesPage() {
                     {copiado === p.id ? "Copiado ✓" : "Copiar link"}
                   </button>
                 )}
+                {p.consecutivo !== null && (
+                  <button
+                    title="Mensaje autocompletado del anuncio de Meta: con la referencia, Rafael sabe por cuál inmueble preguntan"
+                    onClick={() =>
+                      copiar(
+                        `Hola, quiero información de este inmueble: ${p.titulo || "inmueble"} (${codigoSabana(p.consecutivo)})`,
+                        `${p.id}-anuncio`
+                      )
+                    }
+                    className="rounded-full border border-linea px-4 py-1.5 text-xs font-medium text-tinta transition hover:border-[#1A1A18]"
+                  >
+                    {copiado === `${p.id}-anuncio` ? "Copiado ✓" : "Copiar mensaje del anuncio"}
+                  </button>
+                )}
               </div>
             </div>
           ))}
