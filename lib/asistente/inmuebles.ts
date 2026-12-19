@@ -4,11 +4,13 @@
 // persona escribe, en el título o en la pregunta del formulario. Con esa referencia el asistente
 // abre la ficha de Captaciones y contesta con sus datos. Si no hay referencia, lo reconoce por el
 // nombre del conjunto o pregunta cuál es.
-// A Claude solo le llega lo que arma fichaPublica: nunca la dirección, el propietario, el margen
-// de negociación, las notas jurídicas ni la matrícula.
+// A Claude solo le llega lo que arma fichaPublica: los datos públicos y lo que Laura llenó en «Datos
+// para Rafael» (inmueble_ficha.datos). Nunca la dirección, el propietario, el margen de negociación,
+// las notas jurídicas, la matrícula ni la columna «privado».
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Propiedad } from "@/lib/types";
+import { paraRafael } from "@/lib/captacion/ficha";
 import { codigoSabana } from "@/lib/utils";
 
 const SITIO = "https://kyrelocorp.com";
@@ -75,7 +77,11 @@ export function reconocer(texto: string, anuncio: Anuncio | null, todos: Inmuebl
 /** Todo lo que el asistente puede contar de un inmueble. Lo que no está en la ficha no viaja. */
 export async function fichaPublica(admin: SupabaseClient, p: Inmueble) {
   if (!disponible(p)) return { ref: p.ref, titulo: p.titulo, municipio: p.ciudad, disponible: false };
-  const { data: fotos } = await admin.from("propiedad_imagenes").select("id").eq("propiedad_id", p.id).limit(1);
+  const [{ data: fotos }, { data: captacion }] = await Promise.all([
+    admin.from("propiedad_imagenes").select("id").eq("propiedad_id", p.id).limit(1),
+    // Solo «datos»: «privado» es de Laura y no se pide. Si la tabla no existe, se atiende con lo público.
+    admin.from("inmueble_ficha").select("datos").eq("propiedad_id", p.id).maybeSingle(),
+  ]);
   const conPagina = p.publicada_web && p.slug;
   return {
     ref: p.ref,
@@ -94,6 +100,9 @@ export async function fichaPublica(admin: SupabaseClient, p: Inmueble) {
     estrato: p.estrato || undefined,
     construida_en: p.anio_construccion || undefined,
     comodidades: p.amenidades?.length ? p.amenidades : undefined,
+    quien_vive_hoy: p.ocupacion || undefined,
+    entrega: p.entrega || undefined,
+    ...paraRafael(captacion?.datos),
     // La descripción de trabajo solo se usa si ya está en la página pública
     descripcion: (p.descripcion_publica || (p.publicada_web ? p.descripcion : null) || undefined)?.slice(0, 1500),
     enlace_con_fotos: conPagina && fotos?.length ? `${SITIO}/inmuebles/${p.slug}` : undefined,

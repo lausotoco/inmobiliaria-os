@@ -535,7 +535,7 @@ export default function Oportunidades() {
 
             <p className="mt-6 text-[9px] uppercase tracking-[0.15em] text-[#5F5E5A]">Condiciones del negocio</p>
             <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
-              <Spec etiqueta="Precio" valor={inmuebleAbierto.precio_negociable ? (inmuebleAbierto.margen_negociacion ? `Negociable · ${inmuebleAbierto.margen_negociacion}` : 'Negociable') : 'No negociable'} />
+              <Spec etiqueta="Precio" valor={inmuebleAbierto.precio_negociable ? 'Negociable' : 'No negociable'} />
               <Spec etiqueta="Permuta" valor={inmuebleAbierto.acepta_permuta ? 'Sí acepta' : 'No acepta'} />
               <Spec etiqueta="Crédito" valor={inmuebleAbierto.acepta_credito ? 'Sí acepta' : 'Solo contado'} />
               <Spec etiqueta="Subsidio" valor={inmuebleAbierto.acepta_subsidio ? 'Sí acepta' : null} />

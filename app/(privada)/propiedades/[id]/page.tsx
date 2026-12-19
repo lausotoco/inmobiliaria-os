@@ -10,6 +10,7 @@ import FormPropiedad from "@/components/propiedades/FormPropiedad";
 import GaleriaUpload from "@/components/propiedades/GaleriaUpload";
 import PanelCaptacion from "@/components/propiedades/PanelCaptacion";
 import PanelAgentes from "@/components/propiedades/PanelAgentes";
+import PanelRafael from "@/components/propiedades/PanelRafael";
 import type { Propiedad, PropiedadImagen } from "@/lib/types";
 
 type Tab = "galeria" | "editar";
@@ -69,7 +70,8 @@ export default function PropiedadDetallePage() {
     router.refresh();
   }
 
-  if (cargando) {
+  // Solo la primera vez: después los paneles siguen en pantalla para no perder lo que se esté escribiendo
+  if (cargando && !propiedad) {
     return <p className="mt-12 text-center text-sm text-neutro">Cargando…</p>;
   }
 
@@ -208,6 +210,7 @@ export default function PropiedadDetallePage() {
 
       {/* Captación propia + publicación en el portal público */}
       <PanelCaptacion propiedad={propiedad} onCambio={cargar} />
+      <PanelRafael propiedad={propiedad} onCambio={cargar} />
       <PanelAgentes propiedad={propiedad} imagenes={imagenes} onCambio={cargar} />
 
       {/* Tabs */}
@@ -230,11 +233,12 @@ export default function PropiedadDetallePage() {
       </div>
 
       <div className="mt-6">
-        {tab === "galeria" && (
+        {cargando && <p className="text-sm text-neutro">Cargando…</p>}
+        {!cargando && tab === "galeria" && (
           <GaleriaUpload propiedadId={id} imagenes={imagenes} />
         )}
 
-        {tab === "editar" && (
+        {!cargando && tab === "editar" && (
           <div>
             <FormPropiedad propiedad={propiedad} />
             <div className="mt-12 rounded-xl border border-[#E8D8D3] bg-[#F7EFEC] p-6">

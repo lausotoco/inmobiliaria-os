@@ -69,16 +69,12 @@ export default function PanelAgentes({
     matricula: propiedad.matricula_inmobiliaria ?? "",
     sector: propiedad.sector ?? "",
     conjunto: propiedad.conjunto ?? "",
-    area_lote: propiedad.area_lote != null ? String(propiedad.area_lote) : "",
     pct_comparte: String(Math.round(Number(propiedad.pct_comparte ?? 0.5) * 100)),
     comision_pct: String(propiedad.comision_pct ?? 3),
     kit_url: propiedad.kit_url ?? "",
     estado_captacion: propiedad.estado_captacion ?? "captado_sin_mandato",
     margen_negociacion: propiedad.margen_negociacion ?? "",
     nota_juridica: propiedad.nota_juridica ?? "",
-    ocupacion: propiedad.ocupacion ?? "",
-    entrega: propiedad.entrega ?? "",
-    anio_construccion: propiedad.anio_construccion != null ? String(propiedad.anio_construccion) : "",
     descripcion_brokers: propiedad.descripcion_brokers ?? "",
   });
 
@@ -113,16 +109,12 @@ export default function PanelAgentes({
       matricula_inmobiliaria: form.matricula || null,
       sector: form.sector || null,
       conjunto: form.conjunto || null,
-      area_lote: form.area_lote ? Number(form.area_lote) : null,
       pct_comparte: form.pct_comparte ? Number(form.pct_comparte) / 100 : 0.5,
       comision_pct: form.comision_pct ? Number(form.comision_pct) : 3,
       kit_url: form.kit_url || null,
       estado_captacion: form.estado_captacion,
       margen_negociacion: form.margen_negociacion || null,
       nota_juridica: form.nota_juridica || null,
-      ocupacion: form.ocupacion || null,
-      entrega: form.entrega || null,
-      anio_construccion: form.anio_construccion ? Number(form.anio_construccion) : null,
       descripcion_brokers: form.descripcion_brokers || null,
     });
     setGuardado(true);
@@ -193,13 +185,21 @@ export default function PanelAgentes({
           />
         </div>
 
+        {/* Estas cuatro se contestan una sola vez, en «Datos para Rafael» */}
+        <p className="rounded-lg border border-linea bg-fondo px-3 py-2.5 text-xs leading-relaxed text-neutro">
+          El agente ve:{" "}
+          {[
+            propiedad.precio_negociable ? "precio negociable" : "precio no negociable",
+            propiedad.acepta_credito ? "acepta crédito" : "solo contado",
+            propiedad.acepta_permuta ? "acepta permuta" : "no acepta permuta",
+            propiedad.libre_gravamenes ? "libre de gravámenes" : null,
+          ].filter(Boolean).join(", ")}
+          . Se cambia arriba, en «Datos para Rafael».
+        </p>
+
         <div className="grid gap-3 sm:grid-cols-2">
           {[
-            ["precio_negociable", "Precio negociable", "El agente sabrá que hay margen."],
-            ["acepta_permuta", "Acepta permuta", "Recibe otro inmueble como parte de pago."],
-            ["acepta_credito", "Acepta crédito", "Bancario o leasing habitacional."],
             ["acepta_subsidio", "Acepta subsidio", "Vivienda con subsidio o cesantías."],
-            ["libre_gravamenes", "Libre de gravámenes", "Sin hipotecas, embargos ni limitaciones."],
           ].map(([campo, titulo, ayuda]) => (
             <div key={campo} className="flex items-center justify-between gap-3 rounded-lg border border-linea bg-fondo px-3 py-2.5">
               <div>
@@ -250,47 +250,11 @@ export default function PanelAgentes({
             />
           </label>
           <label className="text-xs text-neutro">
-            Ocupación
-            <select
-              value={form.ocupacion}
-              onChange={(e) => setForm({ ...form, ocupacion: e.target.value })}
-              className={inputCls}
-            >
-              <option value="">—</option>
-              <option value="Desocupada">Desocupada</option>
-              <option value="Habitada por el propietario">Habitada por el propietario</option>
-              <option value="Arrendada">Arrendada</option>
-            </select>
-          </label>
-          <label className="text-xs text-neutro">
-            Entrega
-            <select
-              value={form.entrega}
-              onChange={(e) => setForm({ ...form, entrega: e.target.value })}
-              className={inputCls}
-            >
-              <option value="">—</option>
-              <option value="Inmediata">Inmediata</option>
-              <option value="30 días">30 días</option>
-              <option value="60 días">60 días</option>
-              <option value="A convenir">A convenir</option>
-            </select>
-          </label>
-          <label className="text-xs text-neutro">
-            Margen de negociación (si el precio es negociable)
+            Margen de negociación (lo ven los agentes con cuenta)
             <input
               value={form.margen_negociacion}
               onChange={(e) => setForm({ ...form, margen_negociacion: e.target.value })}
               placeholder="Hasta $30 millones"
-              className={inputCls}
-            />
-          </label>
-          <label className="text-xs text-neutro">
-            Año de construcción
-            <input
-              inputMode="numeric"
-              value={form.anio_construccion}
-              onChange={(e) => setForm({ ...form, anio_construccion: e.target.value })}
               className={inputCls}
             />
           </label>
@@ -318,15 +282,6 @@ export default function PanelAgentes({
             <input
               value={form.matricula}
               onChange={(e) => setForm({ ...form, matricula: e.target.value })}
-              className={inputCls}
-            />
-          </label>
-          <label className="text-xs text-neutro">
-            Área de lote (m²)
-            <input
-              inputMode="numeric"
-              value={form.area_lote}
-              onChange={(e) => setForm({ ...form, area_lote: e.target.value })}
               className={inputCls}
             />
           </label>
