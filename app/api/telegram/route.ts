@@ -5,6 +5,7 @@ import { codigoVideo, tituloVideo, type Ficha } from "@/lib/videos/config";
 import { dispararMotor, enlaceWhatsapp } from "@/lib/videos/motor";
 import { avisarListo } from "@/lib/videos/whatsapp";
 import { avisarPortafolio, mandarRecordatorio, retomarBot } from "@/lib/asistente/whatsapp";
+import { vieneDeTelegram } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -12,6 +13,9 @@ export const maxDuration = 60;
 // ── Datos NO secretos (pueden vivir aquí sin problema) ──
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
 const LAURA_TELEGRAM_ID = 5233569330; // el bot solo le responde a Laura
+
+// «Aprobar» y «Descartar» solo sirven mientras el requerimiento no se ha registrado
+const SIN_REGISTRAR = ["por_revisar", "aprobando"];
 
 // ── Llaves (viven en Netlify, JAMÁS en este archivo) ──
 const TELEGRAM_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -322,6 +326,11 @@ function parsearFormulario(texto: string) {
 
 // ────────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
+  // Solo entra lo que manda Telegram, con la clave con que se conectó el bot.
+  if (!vieneDeTelegram(req.headers.get("x-telegram-bot-api-secret-token"))) {
+    return NextResponse.json({ ok: false }, { status: 401 });
+  }
+
   // A Telegram siempre le devolvemos 200, aunque ignoremos el mensaje.
   try {
     const update = await req.json();
@@ -339,7 +348,7 @@ export async function POST(req: NextRequest) {
 
     // ── 1. Botones (Aprobar / Descartar) ──
     if (cb) {
-      const chatId: number = cb.message?.chat?.id;
+      const chatId = LAURA_TELEGRAM_ID; // siempre se le contesta a Laura
       const data: string = cb.data ?? "";
       await tg("answerCallbackQuery", { callback_query_id: cb.id });
 
@@ -541,20 +550,32 @@ export async function POST(req: NextRequest) {
           .from("requerimientos")
           .select("cliente_id")
           .eq("id", reqId)
-          .single();
-        if (r?.cliente_id) {
-          await db.from("clientes").delete().eq("id", r.cliente_id);
+          .in("estado", SIN_REGISTRAR)
+          .maybeSingle();
+        if (!r?.cliente_id) {
+          await enviar(chatId, "Ese requerimiento ya no está por revisar. No borré nada.");
+          return NextResponse.json({ ok: true });
         }
-        await enviar(chatId, "Descartado. No entró a tu plataforma.");
+        const { data: borrado } = await db.from("clientes").delete().eq("id", r.cliente_id).select("id");
+        await enviar(
+          chatId,
+          borrado?.length ? "Descartado. No entró a tu plataforma." : "No lo pude descartar. Intenta de nuevo."
+        );
         return NextResponse.json({ ok: true });
       }
 
       if (data.startsWith("aprobar:")) {
         const reqId = data.split(":")[1];
-        await db
+        const { data: aprobado } = await db
           .from("requerimientos")
           .update({ estado: "aprobando" })
-          .eq("id", reqId);
+          .eq("id", reqId)
+          .in("estado", SIN_REGISTRAR)
+          .select("id");
+        if (!aprobado?.length) {
+          await enviar(chatId, "Ese requerimiento ya no está por revisar. No cambié nada.");
+          return NextResponse.json({ ok: true });
+        }
         await enviar(
           chatId,
           "Listo, lo apruebo. Pásame los datos del cliente (pega el formulario de Meta tal cual, o escribe nombre, teléfono y correo) y lo registro ligado a este requerimiento."
@@ -567,7 +588,7 @@ export async function POST(req: NextRequest) {
 
     // ── 2. Mensajes ──
     if (msg) {
-      const chatId: number = msg.chat.id;
+      const chatId = LAURA_TELEGRAM_ID; // siempre se le contesta a Laura
       const voice = msg.voice ?? msg.audio;
 
       // 2a. Nota de voz o audio

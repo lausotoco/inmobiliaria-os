@@ -2,7 +2,19 @@
 // El token vive en Netlify (TELEGRAM_BOT_TOKEN), nunca en este archivo.
 // Solo para el servidor.
 
+import { createHash, timingSafeEqual } from "node:crypto";
+
 const LAURA_TELEGRAM_ID = 5233569330;
+
+/** ¿El aviso viene de Telegram? Trae la clave con que se conectó el bot, que sale de su propia llave.
+    Si cambia la llave del bot, hay que volver a conectarlo. */
+export function vieneDeTelegram(dada: string | null): boolean {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token || !dada) return false;
+  const esperada = Buffer.from(createHash("sha256").update(`${token}|webhook`).digest("hex"));
+  const recibida = Buffer.from(dada);
+  return esperada.length === recibida.length && timingSafeEqual(esperada, recibida);
+}
 
 export function escaparHtml(texto: string): string {
   return String(texto ?? "")
