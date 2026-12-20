@@ -13,7 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarLaura, avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
-import { enCorto, fichaPublica, inmueblesKyrelo, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
+import { enCorto, fichaPublica, inmueblesKyrelo, nombraUno, preguntaPorInmueble, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
 import { FUERA_DE_VENTANA, descargarDeKapso, descargarMedia, enviarPlantilla, enviarTexto, mostrarEscribiendo, numeroInternacional, numeroLocal, type Envio } from "@/lib/whatsapp";
 
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
@@ -651,7 +651,7 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
     // La referencia del inmueble también: viene en el primer mensaje y quizá se conteste en el segundo
     const anuncio = anuncioDe(m);
     const inmuebles = await inmueblesKyrelo(admin);
-    const ref = reconocer(texto, anuncio, inmuebles);
+    const ref = reconocer(texto, anuncio, inmuebles, !c.historial?.length);
     const delAnuncio = [anuncio?.headline, anuncio?.body].filter(Boolean).join(" · ").slice(0, 300);
     const llegada: Datos = { ...(ref ? { inmueble_ref: ref } : {}), ...(delAnuncio ? { anuncio: delAnuncio } : {}) };
     const datosAlLlegar: Datos = { ...(c.datos ?? {}), ...llegada };
@@ -863,24 +863,46 @@ export async function avisarPortafolio(admin: SupabaseClient, clienteId: string,
 
 // ── A quién le contesta ──
 // El número es el de siempre: ahí también escriben clientes, amigos y proveedores de Laura. Por
-// defecto el asistente solo habla con quien llega por la publicidad. ASISTENTE_ALCANCE=todos lo
-// abre a cualquier persona que escriba.
+// defecto el asistente habla con quien llega por la publicidad y, desde el 19 dic 2026, con quien
+// pregunta por un inmueble con sus palabras, sin código, si Laura no está ya hablando con esa
+// persona. ASISTENTE_ALCANCE=todos lo abre a cualquier persona que escriba.
 const DE_PUBLICIDAD = /complet(é|e|ado) el formulario|filled out your form|(busco|buscando) (una )?(casa|apartamento)|vi (el|tu|su) (anuncio|video)/i;
 
-export async function leToca(admin: SupabaseClient, m: MensajeWa): Promise<boolean> {
+const MES = 30 * 24 * 60 * 60 * 1000;
+
+/** Laura ya habla con esta persona: le escribió hace menos de un mes y el asistente nunca la atendió. */
+async function laAtiendeLaura(admin: SupabaseClient, numero: string, ultimaSalida?: string | null): Promise<boolean> {
+  const desde = Date.now() - MES;
+  const { data } = await admin.from("whatsapp_mensajes").select("tipo").eq("numero", numero).gte("creado_en", new Date(desde).toISOString());
+  if (data?.some((x) => x.tipo === DE_LAURA)) return true;
+  if (data?.length) return false; // lo último que salió pudo ser del asistente
+  return !!ultimaSalida && Date.parse(ultimaSalida) > desde;
+}
+const DE_LAURA = "laura";
+
+/** ultimaSalida: cuándo salió el último mensaje hacia esta persona, según Kapso. */
+export async function leToca(admin: SupabaseClient, m: MensajeWa, ultimaSalida?: string | null): Promise<boolean> {
   if ((process.env.ASISTENTE_ALCANCE ?? "").trim() === "todos") return true;
   if (anuncioDe(m)) return true;
   if (DE_PUBLICIDAD.test(m.text?.body ?? "") || referenciaEn(m.text?.body)) return true; // «…la casa en Cajicá (SAB-076)»
   const numero = String(m.from ?? "").replace(/\D/g, "");
   const { data } = await admin.from("wa_conversaciones").select("numero").eq("numero", numero).maybeSingle();
-  return !!data; // ya venía hablando con el asistente
+  if (data) return true; // ya venía hablando con el asistente
+  const texto = m.text?.body ?? "";
+  if (!texto || (!preguntaPorInmueble(texto) && !nombraUno(texto, await inmueblesKyrelo(admin)))) return false;
+  return !(await laAtiendeLaura(admin, numero, ultimaSalida));
 }
 
 /** Laura escribió desde su celular: el asistente se calla en ese chat hasta que ella toque «Retomar el bot». */
 export async function lauraEscribio(admin: SupabaseClient, numero: string, texto: string) {
   const { data } = await admin.from("wa_conversaciones").select("historial").eq("numero", numero).maybeSingle();
-  if (!data) return; // con esta persona el asistente nunca habló
   const en = new Date().toISOString();
+  if (!data) {
+    // El asistente nunca habló con esta persona. Queda anotado que la atiende Laura (solo el número,
+    // nunca el texto), para que no se meta si después escribe «sí, me interesa el apartamento»
+    await admin.from("whatsapp_mensajes").upsert({ id: `${DE_LAURA}:${numero}`, numero, tipo: DE_LAURA, creado_en: en }).select("id");
+    return;
+  }
   const historial = [...((data.historial as Mensaje[]) ?? []), { de: "bot" as const, texto: `(Laura) ${texto}`.slice(0, 1500), en }].slice(-MAX_HISTORIAL);
   await admin.from("wa_conversaciones").update({ etapa: "pausado", historial, actualizado_en: en }).eq("numero", numero).select("numero");
 }

@@ -66,12 +66,77 @@ function porNombre(texto: string, vitrina: Inmueble[]): string | null {
   return hallados.length === 1 ? hallados[0].ref : null;
 }
 
-/** Por cuál inmueble escribe: manda la referencia del mensaje, luego la del anuncio y al final el nombre. */
-export function reconocer(texto: string, anuncio: Anuncio | null, todos: Inmueble[]): string | null {
+// ── Sin referencia: la gente escribe con sus palabras (19 dic 2026) ──
+// «Hola, estoy interesada en el apartamento en Cajicá». Todo se compara sin tildes y en minúscula.
+const APTO = "(?:apar\\w{0,2}t\\w{0,2}m\\w{3,}|apartaestudios?|aptos?)"; // también mal escrito: «aparatmento»
+const COSA = `(?:casas?|${APTO}|inmuebles?|propiedad(?:es)?|viviendas?)`;
+const ESE = "(?:el|la|los|las|ese|esa|este|esta|su|al|del)";
+const PORTAL = "(?:finca ?raiz|metro ?cuadrado|cien ?cuadras)";
+const r = (x: string) => new RegExp(x);
+
+/** Le interesa uno en concreto. Vale aunque en el mismo mensaje cuente que vende el suyo. */
+const QUIERE_ESE = r(`\\bintere[sz]\\w*(?:(?!vend|arrend|public|consign|video|reel).){0,40}\\b(?:${ESE}|tu) (?:\\w+ )?${COSA}\\b`);
+/** Ofrece el suyo, o pide videos y publicidad: eso lo contesta Laura. */
+const OFRECE = [
+  r(`\\b(?:vend|arriend|arrend|public|ofre|consign|permut|avalu|promo)\\w* (?:\\w+ ){0,3}?(?:mi|mis|nuestr[oa]s?)\\b`),
+  r(`\\b(?:vender|vendo|vendemos|arrendar|arriendo|publicar|ofrecer|ofrezco|consignar) (?:un|una|el|la)\\b.{0,15}${COSA}`),
+  r(`\\b(?:tengo|tenemos|soy (?:el |la )?(?:duen|propietari)\\w*(?: de)?) (?:un|una|mi|nuestr\\w+|dos|varios|varias)? ?${COSA}`),
+  /\b(?:videos?|reels?)\b.{0,30}\b(?:mi|mis|nuestr\w+|inmuebles|propiedades)\b|\b(?:publicidad|marketing|pauta|reels?)\b/,
+  r(`\\b(?:soy|somos|habla|hablas con|te saluda|asesor\\w*)\\b.{0,40}${PORTAL}|${PORTAL}.{0,60}\\b(?:plan|paquete|factura|renova\\w*)\\b`),
+];
+const PREGUNTA = [
+  r(`\\bintere[sz]\\w*.{0,50}\\b${COSA}\\b`),
+  r(`\\b(?:informacion|info|detalles|datos|fotos|precio|valor|costo|ubicacion)\\b.{0,12}\\b(?:de|del|sobre|por)\\b.{0,12}\\b${COSA}\\b(?! de (?:mi|tu))`),
+  r(`\\b${COSA}\\b.{0,60}(?:\\bdisponibles?\\b|\\b(?:en|a la) venta\\b|\\bcuanto (?:vale|cuesta|piden|es|sale)|\\bque (?:(?:esta\\w*|tienen?|tienes) (?:en venta|a la venta|vendiendo|publicad\\w+)|public\\w+|anunci\\w+|ofrecen?|venden?|vi|vimos)\\b)`),
+  r(`\\b(?:ver|visitar|conocer) (?:${ESE}|un|una) (?:\\w+ )?${COSA}\\b`),
+  r(`\\b(?:visita|cita)\\b.{0,25}\\b${COSA}\\b`),
+  r(`\\b(?:busc\\w+|necesit\\w+|comprar\\w*) (?:comprar )?(?:${ESE} |un |una )?(?:\\w+ )?${COSA}\\b`),
+  r(`\\bcuanto (?:vale|cuesta|piden|es|sale|esta)\\w*\\b.{0,25}\\b${COSA}\\b`),
+  r(`\\b(?:escribo|pregunto|preguntar|averiguar|contacto|comunico|consulto)\\b.{0,15}\\b(?:por|sobre|acerca)\\b.{0,12}\\b${COSA}\\b`),
+  r(`(?:^|[^a-z ] ?|\\b(?:hola|buenas|dias|tardes|noches) )(?:ustedes )?venden (?:un|una|el|la) ${COSA}\\b`),
+  r(`\\bcliente\\w*\\b.{0,30}\\b${ESE} ${COSA}\\b`),
+  /\b(?:sigue|siguen|todavia esta|aun esta|esta|estan) (?:disponibles?|en venta|a la venta)\b|\b(?:todavia|aun) (?:lo|la) (?:tienen?|tienes|venden?)\b/,
+  r(`\\b(?:vi|vimos|encontre|contacto|escribo|por|desde|aviso|anuncio|publicad\\w+)\\b.{0,50}\\b${PORTAL}|${PORTAL}\\.com`),
+];
+const enLimpio = (texto: string) => sinTildes(texto).replace(/\s+/g, " ");
+const ofreceElSuyo = (t: string) => OFRECE.some((x) => x.test(t));
+
+/** ¿Pregunta por un inmueble o busca uno, dicho con sus palabras? */
+export function preguntaPorInmueble(texto: string): boolean {
+  const t = enLimpio(texto);
+  return QUIERE_ESE.test(t) || (!ofreceElSuyo(t) && PREGUNTA.some((x) => x.test(t)));
+}
+
+/** Nombra un inmueble de la página («info de El Molino») sin ofrecer el suyo. */
+export const nombraUno = (texto: string, todos: Inmueble[]) => !ofreceElSuyo(enLimpio(texto)) && !!porNombre(texto, enVitrina(todos));
+
+const MUNICIPIOS = "chia cajica cota sopo bogota tenjo tabio zipaquira calera gachancipa tocancipa".split(" ");
+const claseDe = (t: string) => [/\bcasas?\b/.test(t) ? "casa" : "", r(`\\b${APTO}\\b`).test(t) ? "apartamento" : ""].filter(Boolean);
+
+/**
+ * «El apartamento en Cajicá»: si en la página solo hay uno que sea eso, es ese. Con «un apartamento
+ * en Cajicá» solo vale en el primer mensaje, y nunca si está buscando («busco apartamento»).
+ */
+function porSenas(texto: string, vitrina: Inmueble[], primera: boolean): string | null {
+  const t = enLimpio(texto);
+  if (!preguntaPorInmueble(texto) || /\b(?:busc|necesit)\w+/.test(t)) return null;
+  if (!primera && !r(`\\b(?:${ESE}|tu) (?:\\w+ )?${COSA}\\b`).test(t)) return null;
+  const clase = claseDe(t);
+  const lugares = MUNICIPIOS.filter((x) => r(`\\b${x}\\b`).test(t));
+  if (clase.length > 1 || (!clase.length && !lugares.length)) return null;
+  const hallados = vitrina.filter((p) => {
+    const suya = claseDe(sinTildes(p.tipo || p.titulo || ""));
+    return (!clase.length || suya.includes(clase[0])) && (!lugares.length || lugares.some((x) => sinTildes(p.ciudad ?? "").includes(x)));
+  });
+  return hallados.length === 1 ? hallados[0].ref : null;
+}
+
+/** Por cuál inmueble escribe: manda la referencia del mensaje, luego la del anuncio, el nombre y al final las señas. */
+export function reconocer(texto: string, anuncio: Anuncio | null, todos: Inmueble[], primera = false): string | null {
   const delAnuncio = [anuncio?.headline, anuncio?.body, anuncio?.welcome_message?.text, anuncio?.source_url].filter(Boolean).join("\n");
   for (const ref of [referenciaEn(texto), referenciaEn(delAnuncio)]) if (ref && todos.some((p) => p.ref === ref)) return ref;
   const vitrina = enVitrina(todos);
-  return porNombre(texto, vitrina) ?? porNombre(delAnuncio, vitrina);
+  return porNombre(texto, vitrina) ?? porNombre(delAnuncio, vitrina) ?? porSenas(texto, vitrina, primera);
 }
 
 /** Todo lo que el asistente puede contar de un inmueble. Lo que no está en la ficha no viaja. */
