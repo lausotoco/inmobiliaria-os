@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatoCOP } from "@/lib/utils";
 import { APP } from "@/lib/config";
+import { referenciaEn } from "@/lib/asistente/inmuebles";
 import Carrusel from "@/components/portafolio/Carrusel";
 
 export const dynamic = "force-dynamic";
@@ -101,8 +102,10 @@ export default async function InmueblePublicoPage({ params }: Props) {
         );
   const hayUbicacion = (p.lat && p.lng) || p.barrio || p.ciudad;
 
+  // La referencia va en el mensaje: con ella el asistente sabe que le toca y de cuál inmueble hablan
+  const ref = referenciaEn(params.slug);
   const waTexto = encodeURIComponent(
-    `Hola, me interesa el inmueble "${p.titulo ?? params.slug}" que vi en tu página. ¿Podemos agendar una visita?`
+    `Hola, me interesa el inmueble "${p.titulo ?? params.slug}"${ref ? ` (${ref})` : ""} que vi en tu página. ¿Podemos agendar una visita?`
   );
   const waHref = `https://wa.me/${waDigits}?text=${waTexto}`;
 

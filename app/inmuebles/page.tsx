@@ -40,6 +40,10 @@ export default async function InmueblesPage() {
   const inmuebles: any[] = data ?? [];
 
   const waDigits = APP.whatsapp.replace(/\D/g, "");
+  // «buscando casa» es lo que le dice al asistente que esta persona le toca
+  const waHref = `https://wa.me/${waDigits}?text=${encodeURIComponent(
+    "Hola, estoy buscando casa o apartamento y vi los inmuebles de tu página."
+  )}`;
   const ciudades = Array.from(
     new Set(inmuebles.map((i) => i.ciudad).filter(Boolean))
   ) as string[];
@@ -90,9 +94,7 @@ export default async function InmueblesPage() {
             </p>
             {waDigits && (
               <a
-                href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
-                  "Hola, vi tu portafolio de inmuebles y me gustaría más información."
-                )}`}
+                href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-[11px] font-semibold uppercase underline underline-offset-4"
@@ -204,7 +206,7 @@ export default async function InmueblesPage() {
           </p>
           {waDigits && (
             <a
-              href={`https://wa.me/${waDigits}`}
+              href={waHref}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-6 inline-block rounded-full border px-8 py-3 text-[13px] font-medium transition-colors duration-300"

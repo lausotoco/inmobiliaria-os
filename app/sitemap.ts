@@ -48,7 +48,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      // Sin esto Next guarda la respuesta y los inmuebles retirados siguen en el listado
+      { global: { fetch: (url, opciones) => fetch(url, { ...opciones, cache: "no-store" }) } }
     );
     const { data } = await supabase.rpc("captaciones_publicas");
     for (const p of data ?? []) {
