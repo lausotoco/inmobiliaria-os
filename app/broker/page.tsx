@@ -1410,7 +1410,7 @@ function FAQBrokers() {
     { q: '¿Qué es la exclusividad que me preguntan al postular?', a: 'Si el dueño te dio el derecho de vender el inmueble solo tú (propia), si trabaja con varias inmobiliarias (compartida) o si no hay acuerdo firmado. Nos ayuda a saber qué tan segura es la disponibilidad y la comisión.' },
     { q: '¿Me pueden quitar el cliente?', a: 'No. Tu postulación queda registrada y firmamos un acuerdo antes de presentar el inmueble. Nunca recibes el contacto del comprador de KYRELO, y KYRELO nunca pide el contacto del tuyo.' },
     { q: '¿Qué pasa si ya trabajo con otra inmobiliaria?', a: 'Puedes usar KYRELO como un canal más de oportunidades. Tú decides qué inmuebles postular y con qué alcance.' },
-    { q: '¿Los compradores son reales?', a: 'Sí. Cada requerimiento viene de un comprador verificado por audio y calificación (banda A), con presupuesto y plazo confirmados. Si un requerimiento no está en banda A, no se publica.' },
+    { q: '¿Los compradores son reales?', a: 'Sí. Cada requerimiento viene de un comprador verificado y calificado por KYRELO (banda A), con presupuesto y plazo confirmados. Si un requerimiento no está en banda A, no se publica.' },
   ];
   return (
     <section className="mt-12 border-t border-[#E0DDD2] pt-10">

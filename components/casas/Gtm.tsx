@@ -8,7 +8,7 @@
    con la cuenta de publicidad.
 
    El ID es público (se ve en el código fuente de cualquier sitio),
-   igual que el Pixel de Meta que ya está en el layout. Por eso va
+   igual que el del Pixel de Meta (components/PixelMeta.tsx). Por eso va
    escrito aquí y no en una variable de entorno: una variable menos
    que se pueda quedar sin configurar en Netlify.
    ============================================================ */
