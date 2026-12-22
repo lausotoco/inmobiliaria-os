@@ -1,6 +1,30 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Páginas públicas que la gente escribe a mano
+const ESCRITAS_A_MANO = [
+  "/video-inmueble",
+  "/inmuebles",
+  "/inmobiliaria",
+  "/marketing",
+  "/plataforma",
+  "/oportunidades",
+  "/politica-de-datos",
+];
+/** La dirección sin mayúsculas, tildes, guiones, espacios, barra final ni «s» final. */
+const enSimple = (ruta: string) =>
+  ruta.toLowerCase().normalize("NFD").replace(/[^a-z0-9/]/g, "").replace(/\/+$/, "").replace(/s$/, "");
+
+/** «/Video inmuebles/» → «/video-inmueble»: quien se equivoca por poco llega a la página, no a iniciar sesión. */
+function paginaParecida(ruta: string): string | null {
+  try {
+    const simple = enSimple(decodeURIComponent(ruta));
+    return ESCRITAS_A_MANO.find((p) => p !== ruta && enSimple(p) === simple) ?? null;
+  } catch {
+    return null; // dirección mal formada
+  }
+}
+
 /**
  * Refresca la sesión en cada petición y protege las rutas privadas.
  * Rutas públicas: /login, /registro-broker, /recuperar, /nueva-clave
@@ -81,6 +105,13 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/inmuebles/") ||
     path === "/sitemap.xml" ||
     path === "/robots.txt";
+
+  const parecida = esPublica ? null : paginaParecida(path);
+  if (parecida) {
+    const url = request.nextUrl.clone(); // conserva los datos de la campaña (utm)
+    url.pathname = parecida;
+    return NextResponse.redirect(url);
+  }
 
   if (!user && !esPublica) {
     const url = request.nextUrl.clone();
