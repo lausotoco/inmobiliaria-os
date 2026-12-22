@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizarTelefono, formatearTelefono } from "@/lib/telefono";
 import { enlaceWhatsApp } from "@/lib/mensaje-whatsapp";
+import { escaparHtml } from "@/lib/telegram";
+import { TOPES, avisarUnaVez, claveDe, seExcede } from "@/lib/limites";
 import {
   OPCIONES_MUNICIPIO,
   OPCIONES_PRESUPUESTO,
@@ -25,6 +27,12 @@ function texto(v: unknown, max = 500): string | null {
   if (typeof v !== "string") return null;
   const limpio = v.trim().slice(0, max);
   return limpio || null;
+}
+
+/** Código de campaña: solo letras, números y guiones («META-CHIA»). Lo demás se descarta. */
+function codigo(v: unknown, max: number): string | null {
+  const c = texto(v, max);
+  return c && /^[A-Za-z0-9_-]+$/.test(c) ? c : null;
 }
 
 /** IP del visitante. En Netlify llega en x-nf-client-connection-ip. */
@@ -56,7 +64,7 @@ async function notificar(lead: Record<string, any>) {
     `<b>Tipo:</b>        ${lead.tipo_inmueble}`,
     `<b>Plazo:</b>       ${lead.plazo}`,
     `<b>WhatsApp:</b>    ${formatearTelefono(lead.telefono_normalizado)}`,
-    `<b>Canal:</b>       ${lead.ref_code}`,
+    `<b>Canal:</b>       ${escaparHtml(lead.ref_code ?? "sin dato")}`,
     ``,
     `👉 <a href="${responder}">Responderle ahora</a>`,
   ].join("\n");
@@ -118,6 +126,40 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Freno a los robots: una persona de verdad no llega a estos topes
+  const ip = ipDe(request);
+  const claves = { celular: claveDe("lead-celular", tel.normalizado), conexion: claveDe("lead-conexion", ip ?? "") };
+  const pasado = await seExcede(supabase, [
+    { clave: claves.celular, maximo: TOPES.formularioCelular },
+    ...(ip ? [{ clave: claves.conexion, maximo: TOPES.formularioConexion }] : []),
+    { clave: "lead-total", maximo: TOPES.formularioTotal },
+  ]);
+  if (pasado === claves.celular) {
+    // El mismo celular ya quedó registrado hoy: sigue su camino con el código que ya tiene
+    const { data: ultimo } = await supabase
+      .from("leads_compradores")
+      .select("codigo")
+      .eq("telefono_normalizado", tel.normalizado)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return NextResponse.json({ ok: true, codigo: ultimo?.codigo ?? null });
+  }
+  if (pasado) {
+    await avisarUnaVez(
+      supabase,
+      pasado === "lead-total" ? "lead-total" : "lead-conexion",
+      24,
+      pasado === "lead-total"
+        ? `<b>El formulario de compradores está recibiendo demasiados envíos</b>\nYa van ${TOPES.formularioTotal} hoy y dejé de recibir más. Puede ser un robot. Avísale a Claude.`
+        : `<b>Frené envíos repetidos en el formulario de compradores</b>\nSalían de una misma conexión (más de ${TOPES.formularioConexion} hoy). Los demás siguen entrando normal.`
+    );
+    return NextResponse.json(
+      { mensaje: "Hoy recibimos varios envíos desde tu conexión. Escríbenos por WhatsApp y te atendemos." },
+      { status: 429 }
+    );
+  }
+
   const atrib = (datos.atribucion ?? {}) as Record<string, unknown>;
 
   const fila = {
@@ -131,7 +173,7 @@ export async function POST(request: NextRequest) {
     autorizacion_aceptada: true,
     autorizacion_texto_version: VERSION_AUTORIZACION,
     autorizacion_timestamp: new Date().toISOString(),
-    ip_origen: ipDe(request),
+    ip_origen: ip,
 
     gclid: texto(atrib.gclid, 200),
     wbraid: texto(atrib.wbraid, 200),
@@ -144,8 +186,8 @@ export async function POST(request: NextRequest) {
     landing_url: texto(atrib.landing_url, 1000),
     referrer: texto(atrib.referrer, 1000),
     user_agent: texto(request.headers.get("user-agent"), 500),
-    canal_calculado: texto(datos.canal, 20),
-    ref_code: texto(datos.refCode, 40),
+    canal_calculado: codigo(datos.canal, 20),
+    ref_code: codigo(datos.refCode, 40),
   };
 
   const { data, error } = await supabase

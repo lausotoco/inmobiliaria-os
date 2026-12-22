@@ -48,6 +48,8 @@ export const COOKIE_INVITADO = "kv_invitado";
 const DIAS_COOKIE_INVITADO = 30;
 /** Un borrador sin cuenta que nadie toca en este tiempo se borra con sus archivos. */
 const HORAS_BORRADOR_INVITADO = 24;
+/** Ni aunque lo sigan tocando dura más que esto sin enviarse. */
+const DIAS_BORRADOR_INVITADO = 15;
 
 const huella = (prefijo: string, valor: string) => createHash("sha256").update(`${prefijo}:${valor}`).digest("hex");
 
@@ -185,25 +187,35 @@ export async function reclamarBorradores(s: Visitante): Promise<string[]> {
 
 /**
  * Borra los borradores sin cuenta abandonados y sus archivos, para cuidar el
- * espacio gratis. Corre cuando alguien empieza un video sin cuenta y cuando
- * Laura abre su panel. Nunca toca los que ya se enviaron.
+ * espacio gratis. Corre cada hora, cuando alguien empieza un video sin cuenta y
+ * cuando Laura abre su panel. Nunca toca los que ya se enviaron.
  */
 export async function limpiarInvitados(admin: SupabaseClient) {
   const limite = new Date(Date.now() - HORAS_BORRADOR_INVITADO * 3600000).toISOString();
-  // Registro de mensajes de WhatsApp (solo sirve para no atender dos veces el mismo): 7 días
-  await admin.from("whatsapp_mensajes").delete().lt("creado_en", new Date(Date.now() - 7 * 86400000).toISOString());
+  const hace = (dias: number) => new Date(Date.now() - dias * 86400000).toISOString();
+  // Registro de mensajes de WhatsApp (solo sirve para no atender dos veces el mismo): 7 días.
+  // La marca de los chats que lleva Laura («laura») dura el mes que la usa el asistente.
+  await admin.from("whatsapp_mensajes").delete().lt("creado_en", hace(7)).or("tipo.is.null,tipo.neq.laura");
+  await admin.from("whatsapp_mensajes").delete().lt("creado_en", hace(31));
+  await admin.from("limites_uso").delete().lt("hasta", new Date().toISOString());
+  // Lo que alguien subió para un video sin cuenta y nunca usó
+  const { data: sueltos } = await admin.rpc("archivos_sueltos", { p_horas: 3 });
+  await borrarArchivos(admin, BUCKET_TOMAS, (sueltos ?? []) as string[]);
   const { data: viejos } = await admin
     .from("videos_inmueble")
     .select("id")
     .is("agente_id", null)
     .in("estado", ["borrador", "descartado"])
-    .lt("updated_at", limite)
+    .or(`updated_at.lt.${limite},created_at.lt.${hace(DIAS_BORRADOR_INVITADO)}`)
     .limit(20);
   for (const v of viejos ?? []) {
     const { data: tomas } = await admin.from("tomas_inmueble").select("ruta, partes").eq("video_id", v.id);
     await borrarArchivos(admin, BUCKET_TOMAS, (tomas ?? []).flatMap((t) => archivosDeToma(t)));
-    const { data: logos } = await admin.storage.from(BUCKET_TOMAS).list(`invitados/${v.id}/marca`, { limit: 50 });
-    await borrarArchivos(admin, BUCKET_TOMAS, (logos ?? []).map((l) => `invitados/${v.id}/marca/${l.name}`));
+    // Toda su carpeta, también lo que subió sin registrar
+    for (const carpeta of [`invitados/${v.id}`, `invitados/${v.id}/marca`]) {
+      const { data: archivos } = await admin.storage.from(BUCKET_TOMAS).list(carpeta, { limit: 1000 });
+      await borrarArchivos(admin, BUCKET_TOMAS, (archivos ?? []).filter((a) => a.id).map((a) => `${carpeta}/${a.name}`));
+    }
     await admin
       .from("videos_inmueble")
       .delete()

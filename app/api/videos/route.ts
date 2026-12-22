@@ -21,6 +21,7 @@ import {
 } from "@/lib/videos/servidor";
 import { precioDesbloqueo } from "@/lib/videos/wompi";
 import type { Ficha } from "@/lib/videos/config";
+import { TOPES, claveDe, seExcede } from "@/lib/limites";
 
 export const dynamic = "force-dynamic";
 
@@ -77,10 +78,6 @@ export async function GET(req: NextRequest) {
   return sinCache({ videos: data ?? [], precio: precioDesbloqueo() });
 }
 
-/** Borradores sin cuenta que se pueden abrir desde una misma conexión en 24 horas. */
-// Freno contra abusos, alto a propósito: varios agentes pueden salir por la misma red (oficina o datos móviles)
-const MAX_BORRADORES_POR_RED = 30;
-
 export async function POST(req: NextRequest) {
   const s = await sesion();
   if (s instanceof Response) return s.status === 401 ? crearSinCuenta(req) : s;
@@ -132,15 +129,9 @@ async function crearSinCuenta(req: NextRequest) {
   if (abierto) return guardarCookieInvitado(sinCache({ id: abierto.id, sin_cuenta: true }), token);
 
   const red = huellaRed(req);
-  if (red) {
-    const { count } = await admin
-      .from("videos_inmueble")
-      .select("id", { count: "exact", head: true })
-      .eq("invitado_red", red)
-      .gte("created_at", new Date(Date.now() - 86400000).toISOString());
-    if ((count ?? 0) >= MAX_BORRADORES_POR_RED)
-      return fallo(429, "Hoy se empezaron muchos videos desde esta conexión. Escríbenos por WhatsApp y te ayudamos a seguir.");
-  }
+  // Tope alto a propósito: varios agentes pueden salir por la misma red (oficina o datos móviles)
+  if (red && (await seExcede(admin, [{ clave: claveDe("borradores", red), maximo: TOPES.borradores }])))
+    return fallo(429, "Hoy se empezaron muchos videos desde esta conexión. Escríbenos por WhatsApp y te ayudamos a seguir.");
 
   const ficha: Ficha = { color_principal: "#1A1A18", color_secundario: "#B87333", diferenciales: ["", "", ""] };
   const { data, error } = await admin

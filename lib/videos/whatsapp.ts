@@ -17,7 +17,7 @@
 import { createHash } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarLaura, escaparHtml } from "@/lib/telegram";
-import { dispararMotor } from "@/lib/videos/motor";
+import { lanzarMotor } from "@/lib/videos/motor";
 import { cambiarVideo, enlaceAgente, limpiarInvitados } from "@/lib/videos/servidor";
 import {
   ESTADOS_SIN_PAGAR,
@@ -419,7 +419,7 @@ async function confirmar(ctx: Contexto, videoId: string) {
     `Listo, ya estamos haciendo tu video (${codigoVideo(v.id)}). La vista previa estará lista ${entrega}, y te la envío por aquí. Es gratis: pagas solo si te gusta.`
   );
 
-  const motor = await dispararMotor(v.id);
+  const motor = await lanzarMotor(ctx.admin, v.id);
   const enlace = `${SITIO}/videos/${v.id}`;
   await avisarLaura(
     [

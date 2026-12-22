@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revisarSilencios } from "@/lib/asistente/whatsapp";
+import { limpiarInvitados } from "@/lib/videos/servidor";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +22,7 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ ok: false, mensaje: "falta Supabase" }, { status: 500 });
   const avisos = await revisarSilencios(admin);
+  // De paso, se limpian los videos sin cuenta abandonados (cuida el espacio gratis)
+  await limpiarInvitados(admin).catch((e) => console.error("limpieza de videos:", (e as Error)?.message));
   return NextResponse.json({ ok: true, avisos });
 }

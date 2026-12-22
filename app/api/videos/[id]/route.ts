@@ -18,6 +18,7 @@ import {
   carpetasDe,
   fallo,
   enlaceAgente,
+  huellaRed,
   nombreAgente,
   origenDe,
   pesoArchivo,
@@ -28,7 +29,8 @@ import {
 } from "@/lib/videos/servidor";
 import { configWompi, precioDesbloqueo } from "@/lib/videos/wompi";
 import { avisarLaura, escaparHtml } from "@/lib/telegram";
-import { dispararMotor } from "@/lib/videos/motor";
+import { lanzarMotor } from "@/lib/videos/motor";
+import { TOPES, claveDe, hayEspacio, seExcede } from "@/lib/limites";
 import {
   CASILLAS,
   CASILLA_RECORRIDO,
@@ -235,6 +237,24 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   return sinCache({ ok: true, ficha: r.video.ficha });
 }
 
+/** Freno antes de dar permisos de subida: cuánto cabe y cuánto lleva hoy este pedido, esta conexión o esta cuenta. */
+async function frenoSubida(s: Visitante, req: NextRequest, videoId: string, bytes: number, archivos = 1) {
+  if (!(await hayEspacio(s.admin, bytes)))
+    return fallo(503, "En este momento no podemos recibir más material por aquí. Escríbenos por WhatsApp y te ayudamos.");
+  if (s.esInterno) return null;
+  const red = s.userId ? null : huellaRed(req);
+  const par = (que: string, quien: string, maxArchivos: number, maxBytes: number) => [
+    { clave: claveDe(`archivos-${que}`, quien), cuanto: archivos, maximo: maxArchivos },
+    { clave: claveDe(`bytes-${que}`, quien), cuanto: bytes, maximo: maxBytes },
+  ];
+  const pasado = await seExcede(s.admin, [
+    ...par("pedido", videoId, TOPES.archivosPedido, TOPES.bytesPedido),
+    ...(s.userId ? par("cuenta", s.userId, TOPES.archivosCuenta, TOPES.bytesCuenta) : []),
+    ...(red ? par("conexion", red, TOPES.archivosConexion, TOPES.bytesConexion) : []),
+  ]);
+  return pasado ? fallo(429, "Hoy ya se subió mucho material para este video. Escríbenos por WhatsApp y te ayudamos a terminarlo.") : null;
+}
+
 export async function POST(req: NextRequest, { params }: Ctx) {
   const s = await visitante();
   if (s instanceof Response) return s;
@@ -260,6 +280,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       if (esCasillaFoto(casilla)) {
         if (!MIMES_IMAGEN.includes(mime)) return fallo(400, "Esa foto no se puede usar. Sube fotos JPG o PNG.");
         if (!(tamano > 0) || tamano > MAX_BYTES_FOTO) return fallo(400, "La foto pesa demasiado. Inténtalo con otra.");
+        const freno = await frenoSubida(s, req, video.id, tamano);
+        if (freno) return freno;
         const rutaFoto = `${carpeta}/${casilla}-${Date.now()}.${extensionSegura(mime)}`;
         const { data, error } = await s.admin.storage.from(BUCKET_TOMAS).createSignedUploadUrl(rutaFoto);
         if (error || !data) return fallo(500, "No se pudo preparar la subida. Inténtalo de nuevo.");
@@ -269,6 +291,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const apoyo = CASILLAS_APOYO.includes(casilla);
       if (apoyo && MIMES_IMAGEN.includes(mime)) {
         if (!(tamano > 0) || tamano > MAX_BYTES_FOTO) return fallo(400, "La foto pesa demasiado. Inténtalo con otra.");
+        const freno = await frenoSubida(s, req, video.id, tamano);
+        if (freno) return freno;
         const rutaFoto = `${carpeta}/${casilla}-${Date.now()}.${extensionSegura(mime)}`;
         const { data, error } = await s.admin.storage.from(BUCKET_TOMAS).createSignedUploadUrl(rutaFoto);
         if (error || !data) return fallo(500, "No se pudo preparar la subida. Inténtalo de nuevo.");
@@ -281,6 +305,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         if (!(tamano > 0) || tamano > MAX_BYTES_RECORRIDO)
           return fallo(400, `El video pesa más de ${MAX_MB_RECORRIDO} MB. Grábalo en 1080p (no en 4K) y en 1 a 3 minutos.`);
         const partes = partesDe(tamano);
+        const freno = await frenoSubida(s, req, video.id, tamano, partes);
+        if (freno) return freno;
         const urls: string[] = [];
         for (let i = 0; i < partes; i++) {
           const { data, error } = await s.admin.storage.from(BUCKET_TOMAS).createSignedUploadUrl(rutaParte(ruta, i));
@@ -291,6 +317,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       }
       if (!(tamano > 0) || tamano > MAX_BYTES_ARCHIVO)
         return fallo(400, `La toma pesa más de ${MAX_MB_ARCHIVO} MB. Graba en 1080p y de 6 a 10 segundos.`);
+      const freno = await frenoSubida(s, req, video.id, tamano);
+      if (freno) return freno;
       const { data, error } = await s.admin.storage.from(BUCKET_TOMAS).createSignedUploadUrl(ruta);
       if (error || !data) return fallo(500, "No se pudo preparar la subida. Inténtalo de nuevo.");
       return sinCache({ url: data.signedUrl, ruta });
@@ -316,12 +344,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const observaciones = Array.isArray(cuerpo.observaciones)
         ? cuerpo.observaciones.slice(0, 6).map((o: unknown) => txt(o, 200))
         : [];
-      const { data: anterior } = await s.admin
-        .from("tomas_inmueble")
-        .select("id, ruta, partes")
-        .eq("video_id", video.id)
-        .eq("casilla", casilla)
-        .maybeSingle();
+      const { data: guardadas } = await s.admin.from("tomas_inmueble").select("id, casilla, ruta, partes, tamano").eq("video_id", video.id);
+      const anterior = (guardadas ?? []).find((t) => t.casilla === casilla);
+      const otras = (guardadas ?? []).filter((t) => t.casilla !== casilla).reduce((n, t) => n + Number(t.tamano ?? 0), 0);
+      if (otras + peso > TOPES.materialPedido) {
+        if (anterior?.ruta !== ruta) await borrarArchivos(s.admin, BUCKET_TOMAS, archivosDeToma({ ruta, partes }));
+        return fallo(400, "El material de este video ya pesa demasiado. Quita algo que no necesites o sube un video más corto.");
+      }
       const fila = {
         partes,
         video_id: video.id,
@@ -374,6 +403,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       if (!MIMES_IMAGEN.includes(mime)) return fallo(400, "El logo debe ser PNG, JPG o WEBP.");
       const tamano = Number(cuerpo.tamano ?? 0);
       if (!(tamano > 0) || tamano > MAX_BYTES_LOGO) return fallo(400, "El logo pesa más de 5 MB.");
+      const freno = await frenoSubida(s, req, video.id, tamano);
+      if (freno) return freno;
       const ruta = `${carpetas.marca}/logo-${Date.now()}.${extensionSegura(mime)}`;
       const { data, error } = await s.admin.storage.from(BUCKET_TOMAS).createSignedUploadUrl(ruta);
       if (error || !data) return fallo(500, "No se pudo preparar la subida del logo.");
@@ -385,8 +416,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const ruta = String(cuerpo.ruta ?? "");
       if (!ruta.startsWith(`${carpetas.marca}/logo-`) || ruta.includes(".."))
         return fallo(400, "Ruta del logo no válida.");
-      if ((await pesoArchivo(s.admin, BUCKET_TOMAS, ruta)) === null)
-        return fallo(400, "No encontramos el logo. Súbelo de nuevo.");
+      const pesoLogo = await pesoArchivo(s.admin, BUCKET_TOMAS, ruta);
+      if (pesoLogo === null) return fallo(400, "No encontramos el logo. Súbelo de nuevo.");
+      if (pesoLogo > MAX_BYTES_LOGO) {
+        await borrarArchivos(s.admin, BUCKET_TOMAS, [ruta]);
+        return fallo(400, "El logo pesa más de 5 MB.");
+      }
       const r = await cambiarVideo(s.admin, video.id, EDITABLE, { ficha: { ...ficha, logo_ruta: ruta } });
       if (!r.ok) return fallo(409, r.mensaje);
       return sinCache({ ok: true, logo_url: await enlaceLogo(s, ruta) });
@@ -441,6 +476,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           { limite: true }
         );
 
+      const red = huellaRed(req);
+      if (!video.agente_id && red && (await seExcede(s.admin, [{ clave: claveDe("pedidos", red), maximo: TOPES.pedidos }])))
+        return fallo(429, "Hoy recibimos varios pedidos desde tu conexión. Escríbenos por WhatsApp y te ayudamos con este.");
+
       const ahora = new Date();
       const reenvio = video.estado === "rechazado";
       const r = await cambiarVideo(s.admin, video.id, EDITABLE, {
@@ -460,7 +499,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const cuentaNueva = minutosCuenta !== null && minutosCuenta >= 0 && minutosCuenta < 180;
       const enlace = `${origenDe(req)}/videos/${video.id}`;
       // Motor automático: edita solo (menos los pedidos con voz en off, que siguen a mano)
-      const motor = video.voz_en_off ? null : await dispararMotor(video.id);
+      const motor = video.voz_en_off ? null : await lanzarMotor(s.admin, video.id, red);
       await avisarLaura(
         [
           `<b>${reenvio ? "Material corregido" : "Nuevo video por editar"} · ${codigoVideo(video.id)}</b>`,

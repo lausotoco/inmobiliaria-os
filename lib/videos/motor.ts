@@ -4,6 +4,8 @@
 // Llaves en Netlify: GITHUB_MOTOR_TOKEN (para disparar) y MOTOR_SECRETO (el motor lo manda al avisar).
 // Sin GITHUB_MOTOR_TOKEN todo sigue como antes: Laura edita a mano.
 import { timingSafeEqual } from "crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { TOPES, claveDe, seExcede } from "@/lib/limites";
 
 const REPO_MOTOR = "lausotoco/kyrelo-motor-video";
 
@@ -30,6 +32,32 @@ export async function dispararMotor(id: string): Promise<{ ok: boolean; motivo?:
   } catch {
     return { ok: false, motivo: "no hubo conexión con GitHub" };
   }
+}
+
+/**
+ * Lanza el motor cuando llega un pedido, si no se ha pasado ningún tope. Si se pasó, el pedido queda
+ * recibido y espera a que Laura toque «Editar con el motor» (ese botón no tiene tope: decide ella).
+ */
+export async function lanzarMotor(admin: SupabaseClient, id: string, conexion?: string | null): Promise<{ ok: boolean; motivo?: string }> {
+  const gasto = await gastoMotorMes(admin);
+  if (gasto >= limiteMotorUsd()) return { ok: false, motivo: `ya se gastó el tope de Claude de este mes: US$${gasto.toFixed(2)}` };
+  const mes = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 7);
+  const pasado = await seExcede(admin, [
+    ...(conexion ? [{ clave: claveDe("motor-conexion", conexion), maximo: TOPES.motorConexion }] : []),
+    { clave: "motor-dia", maximo: TOPES.motorDia },
+    { clave: `motor-mes:${mes}`, maximo: TOPES.motorMes, horas: 24 * 32 },
+  ]);
+  if (pasado) return { ok: false, motivo: pasado.startsWith("motor-mes") ? "ya se hicieron los videos automáticos de este mes" : "hoy llegaron más pedidos de lo normal, revisa si este es de verdad" };
+  return dispararMotor(id);
+}
+
+/** Lo que el motor ha gastado de Claude en el mes, en dólares. */
+export async function gastoMotorMes(admin: SupabaseClient): Promise<number> {
+  const inicioMes = new Date(Date.now() - 5 * 3600000); // hora de Colombia
+  inicioMes.setUTCDate(1);
+  inicioMes.setUTCHours(5, 0, 0, 0); // 1.º del mes, medianoche en Colombia
+  const { data } = await admin.from("videos_inmueble").select("motor").gte("edicion_at", inicioMes.toISOString());
+  return (data ?? []).reduce((s, v) => s + (Number((v.motor as { costo_usd?: number } | null)?.costo_usd) || 0), 0);
 }
 
 /** El motor se identifica con el secreto compartido (MOTOR_SECRETO, igual en Netlify y en GitHub). */

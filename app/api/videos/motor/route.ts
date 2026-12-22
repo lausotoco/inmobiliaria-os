@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import { BUCKET_ENTREGAS } from "@/lib/videos/servidor";
 import { codigoVideo, tituloVideo, type Ficha } from "@/lib/videos/config";
-import { limiteMotorUsd, secretoMotorValido } from "@/lib/videos/motor";
+import { gastoMotorMes, limiteMotorUsd, secretoMotorValido } from "@/lib/videos/motor";
 
 export const dynamic = "force-dynamic";
 
@@ -63,11 +63,7 @@ export async function POST(req: NextRequest) {
   );
 
   // Gasto de Claude del motor en el mes: aviso cuando pasa la mitad del tope
-  const inicioMes = new Date();
-  inicioMes.setUTCDate(1);
-  inicioMes.setUTCHours(5, 0, 0, 0); // 1.º del mes, medianoche en Colombia
-  const { data: delMes } = await admin.from("videos_inmueble").select("motor").gte("edicion_at", inicioMes.toISOString());
-  const gasto = (delMes ?? []).reduce((s, v) => s + (Number((v.motor as any)?.costo_usd) || 0), 0);
+  const gasto = await gastoMotorMes(admin);
   const antes = gasto - (Number(cuerpo.costo_usd) || 0);
   const tope = limiteMotorUsd();
   for (const corte of [0.5, 0.8, 1]) {

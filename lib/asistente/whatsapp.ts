@@ -13,12 +13,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarLaura, avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
+import { TOPES, avisarUnaVez, claveDe, olvidarUso, seExcede } from "@/lib/limites";
 import { enCorto, fichaPublica, inmueblesKyrelo, nombraUno, preguntaPorInmueble, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
 import { FUERA_DE_VENTANA, descargarDeKapso, descargarMedia, enviarPlantilla, enviarTexto, mostrarEscribiendo, numeroInternacional, numeroLocal, type Envio } from "@/lib/whatsapp";
 
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
 const SITIO = "https://kyrelocorp.com";
 const MAX_HISTORIAL = 24;
+const MAX_TEXTO = 3000; // de un mensaje muy largo se guarda y se lee el comienzo
 const MODELO = process.env.ASISTENTE_MODELO || "claude-sonnet-5-5";
 
 type Rol = "comprador" | "propietario" | "agente";
@@ -627,6 +629,33 @@ async function avisarDato(numero: string, quien: string, p: Inmueble, datos: Dat
 }
 
 /**
+ * Topes del día. Si la persona pasa el suyo, el chat queda en pausa y lo sigue Laura; si se pasa el de
+ * todos, a cada persona se le dice una vez que ya se le responde y Laura recibe el chat.
+ */
+async function pasaElTope(admin: SupabaseClient, c: Conversacion, texto: string, nombrePerfil: string): Promise<boolean> {
+  const suya = claveDe("rafael", c.numero);
+  const pasado = await seExcede(admin, [{ clave: suya, maximo: TOPES.rafaelPersona }, { clave: "rafael-total", maximo: TOPES.rafaelTotal }]);
+  if (!pasado) return false;
+  const quien = `${escaparHtml(c.datos?.nombre || nombrePerfil || "Sin nombre")} (${escaparHtml(numeroLocal(c.numero))})`;
+  const dijo = `Lo último que escribió: «${escaparHtml(texto.slice(0, 300))}»`;
+  const chat = { text: "Abrir el chat", url: `https://wa.me/${c.numero}` };
+  if (pasado === suya) {
+    await admin.from("wa_conversaciones").update({ etapa: "pausado", actualizado_en: new Date().toISOString() }).eq("numero", c.numero).select("numero");
+    await avisarLauraBotones(
+      `<b>WhatsApp: ${quien} ha escrito mucho hoy</b>\nEl asistente ya le contestó ${TOPES.rafaelPersona} veces y se quedó callado en ese chat para no gastar tu saldo.\n${dijo}\n\nRespóndele tú, o toca «Retomar el bot» si quieres que siga.`,
+      [[chat, { text: "Retomar el bot", callback_data: `wa_bot:${c.numero}` }]]
+    );
+    return true;
+  }
+  await avisarUnaVez(admin, "rafael-total", 24, `<b>WhatsApp: el asistente llegó al tope del día</b>\nYa contestó ${TOPES.rafaelTotal} mensajes hoy. Te paso los chats que lleguen para que respondas tú. Si no es por una campaña, avísale a Claude.`);
+  if (!(await seExcede(admin, [{ clave: claveDe("rafael-espera", c.numero), maximo: 1 }]))) {
+    await enviarTexto(c.numero, "Dame un momento, ya te respondo por aquí.");
+    await avisarLauraBotones(`<b>WhatsApp: respóndele tú a ${quien}</b>\n${dijo}`, [[chat]]);
+  }
+  return true;
+}
+
+/**
  * Atiende un mensaje que no es un pedido de video. El webhook ya guardó el mensaje en
  * whatsapp_mensajes (así no se atiende dos veces). Nunca lanza error.
  */
@@ -638,9 +667,11 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
   const numero = String(m.from ?? "").replace(/\D/g, "");
   if (!numero) return;
   try {
-    const { texto, aviso, audioSinOir } = await textoDe(m);
+    const { texto: completo, aviso, audioSinOir } = await textoDe(m);
+    const texto = completo?.slice(0, MAX_TEXTO) ?? null;
     let c = await cargar(admin, numero, nombrePerfil);
     if (!texto) {
+      if (await seExcede(admin, [{ clave: claveDe("rafael-sin-texto", numero), maximo: TOPES.rafaelSinTexto }])) return;
       if (aviso && c.etapa !== "pausado") await enviarTexto(numero, aviso);
       if (audioSinOir) await avisarLauraBotones(`<b>WhatsApp: llegó un audio que el asistente no pudo oír</b>\nDe ${escaparHtml(c.datos?.nombre || nombrePerfil || numeroLocal(numero))} (${escaparHtml(numeroLocal(numero))}). Le pidió que lo escriba; si prefieres, escúchalo tú.`, [[{ text: "Abrir el chat", url: `https://wa.me/${numero}` }]]);
       return;
@@ -666,6 +697,8 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
       c = await cargar(admin, numero, nombrePerfil);
       if (!sigueVigente(c, ahora)) return; // escribió algo más (contesta ese) o Laura ya entró
     } else c = { ...c, historial, datos: datosAlLlegar };
+
+    if (await pasaElTope(admin, c, texto, nombrePerfil)) return;
 
     // Autorización de datos: el primer mensaje del asistente la pide; si la persona sigue escribiendo, la dio
     const autorizo = c.autorizo_datos || (c.historial ?? []).some((h) => h.de === "bot");
@@ -826,6 +859,7 @@ export async function retomarBot(admin: SupabaseClient, numero: string): Promise
     .update({ etapa: data.requerimiento_id ? "buscando" : "datos", actualizado_en: new Date().toISOString() })
     .eq("numero", numero)
     .select("numero");
+  await olvidarUso(admin, claveDe("rafael", numero)); // lo decidió Laura: la cuenta del día empieza de nuevo
   return !!upd && upd.length > 0;
 }
 
