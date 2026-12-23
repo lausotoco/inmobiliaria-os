@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { formatoCOP, formatoFecha } from "@/lib/utils";
 import Badge from "@/components/ui/Badge";
 import FormCliente from "@/components/clientes/FormCliente";
+import AutorizacionDatos from "@/components/clientes/AutorizacionDatos";
 import TabRequerimientos from "@/components/clientes/TabRequerimientos";
 import TabNotas from "@/components/clientes/TabNotas";
 import TabPropiedadesEnviadas from "@/components/clientes/TabPropiedadesEnviadas";
@@ -233,6 +234,8 @@ export default function ClienteDetallePage() {
           {cliente.notas}
         </p>
       )}
+
+      <AutorizacionDatos key={tab} clienteId={id} nombre={cliente.nombre} whatsapp={cliente.whatsapp} />
 
       {/* Tabs */}
       <div className="mt-8 flex gap-1 border-b border-linea">

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Cliente } from "@/lib/types";
+import { FORMAS, PREGUNTA_LAURA, guardarAutorizacion, type Forma } from "@/lib/autorizaciones";
+import { PreguntaAutorizacion, diaDeAutorizacion } from "@/components/clientes/AutorizacionDatos";
 
 const ESTADOS = ["activo", "en pausa", "cerrado", "perdido"];
 const PRIORIDADES = ["alta", "media", "baja"];
@@ -70,6 +72,18 @@ export default function FormCliente({ cliente }: Props) {
         setError(err.message);
         setGuardando(false);
         return;
+      }
+      // Si no se alcanza a guardar, la ficha del cliente lo vuelve a pedir
+      const como = String(fd.get("autorizo_como") ?? "");
+      if (como in FORMAS) {
+        await guardarAutorizacion(supabase, {
+          canal: "laura",
+          como: como as Forma,
+          telefono: (datos.whatsapp as string | null) ?? null,
+          cliente_id: data.id,
+          ...PREGUNTA_LAURA,
+          autorizado_en: diaDeAutorizacion(String(fd.get("autorizo_dia") ?? "")),
+        });
       }
       router.push(`/clientes/${data.id}`);
     }
@@ -138,6 +152,16 @@ export default function FormCliente({ cliente }: Props) {
           </label>
         </div>
       </fieldset>
+
+      {/* ── Autorización de datos (Ley 1581): solo al crearlo; después se ve en su ficha ── */}
+      {!esEdicion && (
+        <fieldset>
+          <legend className="mb-4 text-xs font-semibold uppercase tracking-widest text-laton">
+            Autorización de datos
+          </legend>
+          <PreguntaAutorizacion conTodaviaNo />
+        </fieldset>
+      )}
 
       {/* ── Estado y urgencia ── */}
       <fieldset>

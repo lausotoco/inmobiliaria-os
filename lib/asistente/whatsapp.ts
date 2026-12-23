@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { avisarLaura, avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
+import { AVISO_WHATSAPP, RESPUESTA_DATOS, guardarAutorizacion } from "@/lib/autorizaciones";
 import { TOPES, avisarUnaVez, claveDe, olvidarUso, seExcede } from "@/lib/limites";
 import { enCorto, fichaPublica, inmueblesKyrelo, nombraUno, preguntaPorInmueble, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
 import { FUERA_DE_VENTANA, descargarDeKapso, descargarMedia, enviarPlantilla, enviarTexto, mostrarEscribiendo, numeroInternacional, numeroLocal, type Envio } from "@/lib/whatsapp";
@@ -259,6 +260,11 @@ function yaPreguntado(historial: Mensaje[]): string[] {
  */
 const PIDIO_PARAR =
   /\bno (me |nos )?(escrib|mand|env[ií]|contact|molest|llam|insist)|\bno (quiero|deseo|queremos|necesito) (recibir|m[aá]s|que me)|\bya (compr|conseg|encontr|cerr|no\b|tengo casa)|no (me|nos) interesa|\bno,? (muchas )?gracias|d[eé]j[ae](me|nme|n)\b|\bborr|\belimin|de baja|\bstop\b|cancel|desist|spam|par[ae]n? de/i;
+
+/** Quiere saber qué pasa con sus datos, como se lo ofrece el primer mensaje. */
+const PIDE_DATOS = /^\W*datos\W*$/i;
+/** No autoriza el uso de sus datos. «El banco no autorizó el crédito» no cuenta. */
+const NO_AUTORIZA = /^\W*(no,? )?no (les? |te |los )?(autorizo|doy (mi )?(autorizaci[oó]n|permiso))(?![a-záéíóúñ])|\bno (les? |te |los )?autorizo(?![a-záéíóúñ]).{0,40}\bdatos\b/i;
 
 /** Lo que la persona escribió desde la última respuesta. */
 function loUltimoQueDijo(historial: Mensaje[]): string {
@@ -700,8 +706,20 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
 
     if (await pasaElTope(admin, c, texto, nombrePerfil)) return;
 
+    // Preguntar por los datos o decir que no autoriza se contesta siempre igual, y no vale como permiso
+    if (PIDE_DATOS.test(texto) || NO_AUTORIZA.test(texto)) {
+      const no = NO_AUTORIZA.test(texto);
+      const fija = no ? "Listo, no usaremos tus datos ni te escribiremos más. Si cambias de idea, escríbenos por aquí." : RESPUESTA_DATOS;
+      const envio = await enviarTexto(numero, fija, false);
+      const chat = await cargar(admin, numero, nombrePerfil);
+      await guardar(admin, c, { historial: envio.ok ? conRespuesta(chat.historial ?? [], ahora, fija) : chat.historial ?? [], ...(no ? { etapa: "pausado" as Etapa, autorizo_datos: false } : {}) });
+      if (no) await avisarLaura(`<b>WhatsApp:</b> ${escaparHtml(nombrePerfil || numeroLocal(numero))} (${escaparHtml(numeroLocal(numero))}) no autorizó el uso de sus datos. El asistente quedó callado en ese chat. No le escribas y pídele a Claude que borre lo que guardamos.`);
+      return;
+    }
+
     // Autorización de datos: el primer mensaje del asistente la pide; si la persona sigue escribiendo, la dio
-    const autorizo = c.autorizo_datos || (c.historial ?? []).some((h) => h.de === "bot");
+    const pedida = c.autorizo_datos ? undefined : (c.historial ?? []).find((h) => h.de === "bot" && h.texto.includes(AVISO_WHATSAPP.texto));
+    const autorizo = c.autorizo_datos || !!pedida;
     const lista = c.cliente_id ? await opcionesDe(admin, c.cliente_id) : null;
     const d = await decidir(c, lista?.opciones ?? null, await vitrinaDe(admin, c, inmuebles));
 
@@ -716,6 +734,20 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
 
     if (d.no_mas && !PIDIO_PARAR.test(loUltimoQueDijo(c.historial ?? []))) d.no_mas = false;
 
+    // Queda la prueba: qué frase vio, a qué hora y con qué mensaje siguió. Si no se pudo guardar, se intenta en el que sigue
+    let conPrueba = c.autorizo_datos;
+    if (pedida && !d.no_mas) {
+      conPrueba = await guardarAutorizacion(admin, {
+        canal: "whatsapp",
+        telefono: numeroLocal(numero),
+        cliente_id: c.rol === "agente" ? null : c.cliente_id,
+        ...AVISO_WHATSAPP,
+        mostrado_en: pedida.en,
+        autorizado_en: ahora,
+        referencia: m.id,
+      });
+    }
+
     const datos: Datos = { ...(c.datos ?? {}), ...d.datos };
     // Solo vale una referencia que exista; «ninguno» es que ya no le interesa ese y pasa a buscar
     const refDicha = referenciaEn(d.datos.inmueble_ref);
@@ -728,12 +760,12 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
     let requerimientoId = c.requerimiento_id;
     let respuesta = d.respuesta;
 
-    // Primer mensaje del asistente: lleva la autorización de datos (Ley 1581)
+    // Primer mensaje del asistente: lleva la autorización de datos (Ley 1581). También la ve quien venía de antes y no la ha visto
     const primero = !(c.historial ?? []).some((h) => h.de === "bot");
     // Va sin enlace: con el enlace la gente creía que ahí tenía que mandar sus datos (la política queda en el perfil de WhatsApp)
     // Decir que es un asistente al comienzo del chat lo exige la política de uso de Anthropic: no se quita
     // Tiene que quedar claro que no es una persona («asistente comercial» sonaría a persona)
-    if (primero) respuesta += `\n\n${NOMBRE} es el asistente virtual de KYRELO; tus datos solo se usan para tu búsqueda.`;
+    if (primero || !autorizo) respuesta += `\n\n${AVISO_WHATSAPP.texto}`;
 
     if (d.no_mas) {
       etapa = "pausado";
@@ -830,6 +862,11 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
       );
     }
 
+    // La ficha del cliente queda unida a su autorización. El cliente de un agente no: quien autorizó fue el agente
+    if (clienteId && clienteId !== c.cliente_id && rol !== "agente") {
+      await admin.from("autorizaciones").update({ cliente_id: clienteId }).eq("canal", "whatsapp").eq("telefono", numeroLocal(numero)).is("cliente_id", null).select("id");
+    }
+
     const envio = await enviarTexto(numero, respuesta, !primero);
     const alFinal = await cargar(admin, numero, nombrePerfil);
     if (!envio.ok) await avisarLaura(`<b>WhatsApp: no salió la respuesta del asistente</b>\nPara ${escaparHtml(datos.nombre || nombrePerfil || numeroLocal(numero))} (${escaparHtml(numeroLocal(numero))}): ${escaparHtml((envio.mensaje ?? "").slice(0, 200))}\nRespóndele tú desde el celular.`);
@@ -840,7 +877,7 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
       datos,
       cliente_id: clienteId,
       requerimiento_id: requerimientoId,
-      autorizo_datos: autorizo,
+      autorizo_datos: conPrueba,
       ultimo_mensaje_en: ahora,
     } as Partial<Conversacion>);
   } catch (e) {

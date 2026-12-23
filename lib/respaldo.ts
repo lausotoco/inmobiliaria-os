@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const CONOCIDAS: Record<string, string[]> = Object.fromEntries(
   ("organizations profiles clientes requerimientos propiedades propiedad_imagenes leads_compradores calificaciones calificacion_historial " +
     "conversaciones tareas matches portafolios portafolio_items visitas ofertas negocios comisiones pagos asociaciones acuerdos " +
-    "marketplace_postulaciones marketplace_eventos requerimiento_shares score_config centro_mando videos_inmueble tomas_inmueble whatsapp_mensajes")
+    "marketplace_postulaciones marketplace_eventos requerimiento_shares score_config centro_mando autorizaciones videos_inmueble tomas_inmueble whatsapp_mensajes")
     .split(" ")
     .map((t) => [t, ["id"]])
 );

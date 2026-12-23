@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { APP } from '@/lib/config';
+import { CASILLA_AGENTES } from '@/lib/autorizaciones';
 
 export default function RegistroBroker() {
   const router = useRouter();
@@ -47,7 +48,8 @@ export default function RegistroBroker() {
       email: form.email,
       password: form.password,
       options: {
-        data: { nombre: form.nombre, empresa: form.empresa || null, telefono: form.telefono },
+        // La casilla que marcó queda guardada desde la base, igual que el perfil (SQL 30)
+        data: { nombre: form.nombre, empresa: form.empresa || null, telefono: form.telefono, autorizacion: CASILLA_AGENTES },
       },
     });
     if (errAuth) {
