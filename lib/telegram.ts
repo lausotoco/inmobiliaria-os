@@ -23,6 +23,10 @@ export function escaparHtml(texto: string): string {
     .replace(/>/g, "&gt;");
 }
 
+/** Telegram no recibe más de 4.096 letras: un aviso larguísimo llega recortado y sin formato, en vez de perderse. */
+const cuerpoDe = (texto: string) =>
+  texto.length <= 4000 ? { text: texto, parse_mode: "HTML" } : { text: `${texto.replace(/<\/?(?:b|i|a|code)\b[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").slice(0, 3900)}…` };
+
 /** Manda un aviso a Laura. Nunca lanza error: si falla, devuelve false. */
 export async function avisarLaura(
   texto: string,
@@ -39,8 +43,7 @@ export async function avisarLaura(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: LAURA_TELEGRAM_ID,
-        text: texto,
-        parse_mode: "HTML",
+        ...cuerpoDe(texto),
         disable_web_page_preview: true,
         ...(conBoton || accion
           ? {
@@ -75,8 +78,7 @@ export async function avisarLauraBotones(texto: string, filas: Boton[][]): Promi
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: LAURA_TELEGRAM_ID,
-        text: texto,
-        parse_mode: "HTML",
+        ...cuerpoDe(texto),
         disable_web_page_preview: true,
         ...(validas.length ? { reply_markup: { inline_keyboard: validas } } : {}),
       }),

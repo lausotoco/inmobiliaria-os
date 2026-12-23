@@ -69,6 +69,7 @@ type Datos = {
   logo_url: string | null;
   nombre_agente: string;
   sin_cuenta: boolean;
+  puede_descartar?: boolean;
   precio: number | null;
   pago_en_linea: boolean;
   pagos: { id: string; estado: string; creado_en: string }[];
@@ -499,7 +500,7 @@ export default function VideoInmueble({ params }: { params: { id: string } }) {
                 </div>
               </section>
 
-              {estado === 'borrador' && (
+              {estado === 'borrador' && datos.puede_descartar !== false && (
                 <button onClick={descartar} className="px-1 text-[13px] text-zinc-400 transition hover:text-red-600">
                   Borrar este borrador
                 </button>
@@ -646,9 +647,11 @@ export default function VideoInmueble({ params }: { params: { id: string } }) {
                   Términos
                 </Link>
               </p>
-              <button onClick={descartar} className="px-1 text-[13px] text-zinc-400 transition hover:text-red-600">
-                No me sirve: descartar esta vista previa
-              </button>
+              {datos.puede_descartar !== false && (
+                <button onClick={descartar} className="px-1 text-[13px] text-zinc-400 transition hover:text-red-600">
+                  No me sirve: descartar esta vista previa
+                </button>
+              )}
             </div>
           </div>
 

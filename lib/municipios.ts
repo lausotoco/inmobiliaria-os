@@ -166,4 +166,4 @@ export const politicaAprobadaPorAbogado = true;
 
 /* Versión exacta del texto de autorización que ve el usuario.
    Se guarda con cada lead como evidencia legal (Ley 1581). */
-export const VERSION_AUTORIZACION = "v1-2026-08";
+export const VERSION_AUTORIZACION = "v1.1-2026-12";

@@ -8,6 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { redDe } from "@/lib/limites";
 
 export const BUCKET_TOMAS = "videos-tomas";
 export const BUCKET_ENTREGAS = "videos-entregas";
@@ -92,8 +93,8 @@ function firmaEnlace(id: string): string | null {
 
 export function enlaceValido(id: string, k: string): boolean {
   const esperada = firmaEnlace(id);
-  if (!esperada || k.length !== esperada.length) return false;
-  return timingSafeEqual(Buffer.from(k), Buffer.from(esperada));
+  const dada = Buffer.from(k);
+  return !!esperada && dada.length === esperada.length && timingSafeEqual(dada, Buffer.from(esperada));
 }
 
 /** El enlace que Laura le manda al agente: abre su video sin cuenta, en cualquier navegador. */
@@ -129,7 +130,7 @@ export function guardarEnlace(res: NextResponse, id: string, k: string) {
 /** Huella de la conexión (para frenar a quien abra muchos borradores seguidos). */
 export function huellaRed(req: NextRequest): string | null {
   const ip = (req.headers.get("x-nf-client-connection-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
-  return ip ? huella("kv-red", ip) : null;
+  return ip ? huella("kv-red", redDe(ip)) : null;
 }
 
 /** Quién está pidiendo, con o sin cuenta. Error si no tiene cuenta ni borrador. */
@@ -256,6 +257,10 @@ export async function cargarVideo(s: Visitante, id: string) {
   if (s.esInterno || delNavegador || porEnlace || (!!s.userId && data.agente_id === s.userId)) return data as Record<string, any>;
   return null;
 }
+
+/** Solo tiene el enlace de WhatsApp: puede ver, corregir y pagar el video; no borrarlo ni ver a quién se le avisa. */
+export const soloPorEnlace = (s: Visitante, video: Record<string, any>) =>
+  !s.esInterno && !video.agente_id && !(s.invitado && video.invitado_hash === s.invitado);
 
 /**
  * Cambia el estado solo si el video sigue en uno de los estados esperados.

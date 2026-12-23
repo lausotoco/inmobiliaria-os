@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { soloEquipo } from "@/lib/equipo";
 
 export const maxDuration = 60;
 
@@ -82,6 +83,9 @@ const PROMPT_GENERICO = `Eres un abogado inmobiliario colombiano experto. Analiz
 }`;
 
 export async function POST(request: NextRequest) {
+  const rechazo = await soloEquipo();
+  if (rechazo) return rechazo;
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return NextResponse.json(

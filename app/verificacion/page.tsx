@@ -64,9 +64,9 @@ export default function Page() {
         <div>
           <H2>Qué se publica y qué no</H2>
           <p className="mt-2">
-            Cuando publicamos tu requerimiento en nuestra red, los agentes y oficinas ven únicamente lo
-            que necesitan para saber si tienen algo: municipio, zona, rango de presupuesto,
-            tipo de vivienda, habitaciones y plazo.
+            Cuando publicamos tu requerimiento, en nuestra página se ve únicamente lo que los agentes y
+            oficinas necesitan para saber si tienen algo: municipio, zona, rango de presupuesto,
+            tipo de vivienda, habitaciones, plazo, forma de pago y tus preferencias para el inmueble.
           </p>
           <p className="mt-2">
             <strong>

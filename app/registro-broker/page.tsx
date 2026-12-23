@@ -24,7 +24,7 @@ export default function RegistroBroker() {
 
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get('siguiente') ?? '';
-    if (s.startsWith('/broker') && !s.startsWith('//')) setSiguiente(s);
+    if (/^\/broker(\/|$|\?)/.test(s) || /^\/acuerdo\/\w+$/.test(s)) setSiguiente(s);
   }, []);
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>

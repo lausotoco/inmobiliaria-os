@@ -23,7 +23,9 @@ export async function POST(req: NextRequest) {
 
   const c = await req.json().catch(() => ({}));
   if (c.accion === "empezar") {
-    await avisarLaura("<b>Se está descargando una copia de los datos de KYRELO</b>\nDesde el panel, con tu cuenta. Si no fuiste tú, cambia ya la contraseña de la plataforma y avísale a Claude.");
+    // Sin aviso no hay copia: es la forma de saber si alguien más entró con tu cuenta
+    const avisado = await avisarLaura("<b>Se está descargando una copia de los datos de KYRELO</b>\nDesde el panel, con tu cuenta. Si no fuiste tú, cambia ya la contraseña de la plataforma y avísale a Claude.");
+    if (!avisado) return fallo(503, "No pude mandarte el aviso por Telegram, y sin aviso no se baja la copia. Inténtalo en unos minutos; si sigue igual, avísale a Claude.");
     return sinCache({ permiso: darPermiso(user.id), tablas: Object.keys(await tablasDeLaCopia()).sort() });
   }
   if (!permisoValido(user.id, c.permiso)) return fallo(403, "La descarga se venció. Empieza de nuevo.");

@@ -47,7 +47,7 @@ export default function GaleriaUpload({ propiedadId, imagenes }: Props) {
         continue;
       }
 
-      const nombreArchivo = `${Date.now()}-${i}.${foto.extension}`;
+      const nombreArchivo = `${crypto.randomUUID()}.${foto.extension}`;
       const ruta = `${propiedadId}/${nombreArchivo}`;
 
       const { error: errStorage } = await supabase.storage

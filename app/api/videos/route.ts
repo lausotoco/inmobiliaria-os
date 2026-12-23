@@ -75,12 +75,17 @@ export async function GET(req: NextRequest) {
     .select("id, ficha, estado, motivo_rechazo, enviado_at, vista_previa_at, desbloqueado_en, created_at, updated_at, tomas_inmueble(count)")
     .eq("agente_id", s.userId)
     .order("created_at", { ascending: false });
+  // La nota de Laura al desbloquear es interna
+  for (const v of data ?? []) if (v.ficha) delete (v.ficha as Record<string, unknown>).nota_desbloqueo;
   return sinCache({ videos: data ?? [], precio: precioDesbloqueo() });
 }
 
 export async function POST(req: NextRequest) {
   const s = await sesion();
   if (s instanceof Response) return s.status === 401 ? crearSinCuenta(req) : s;
+
+  if (!s.esInterno && (await seExcede(s.admin, [{ clave: claveDe("borradores-cuenta", s.userId), maximo: TOPES.borradoresCuenta }])))
+    return fallo(429, "Hoy ya empezaste muchos videos. Escríbenos por WhatsApp y te ayudamos a seguir.");
 
   // La marca del agente (nombre, WhatsApp, logo y colores) se copia de su
   // último video para que no la vuelva a escribir.

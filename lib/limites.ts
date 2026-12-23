@@ -30,6 +30,11 @@ export const TOPES = {
   bytesConexion: 2000 * MB,
   archivosCuenta: 250,
   bytesCuenta: 3000 * MB,
+  // Entre todos, cada dos horas (lo que dura un permiso), contando cada archivo por lo máximo que deja subir
+  bytesTotal: 16000 * MB,
+  archivosConexion2h: 120, // un pedido muy cargado usa unos 60
+  // Videos nuevos de un agente con cuenta, por día
+  borradoresCuenta: 30,
   // Material que puede quedar guardado en un pedido
   materialPedido: 800 * MB,
   // Respuestas de Rafael, por día
@@ -37,6 +42,19 @@ export const TOPES = {
   rafaelTotal: 200,
   rafaelSinTexto: 10,
 };
+
+/** La red de una conexión. En IPv6 una sola casa tiene millones de direcciones: cuenta el bloque, no cada una. */
+export function redDe(ip: string): string {
+  const limpia = ip.trim().toLowerCase().replace(/^\[([^\]]*)\].*$/, "$1").split("%")[0];
+  const v4 = /(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(limpia)?.[1];
+  if (v4 || !limpia.includes(":")) return v4 ?? limpia;
+  const [antes, despues] = limpia.split("::");
+  const a = antes ? antes.split(":") : [];
+  const b = despues ? despues.split(":") : [];
+  const todo = despues === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
+  const red = todo.slice(0, 4).map((x) => (parseInt(x, 16) || 0).toString(16)).join(":");
+  return red === "0:0:0:0" ? limpia : `${red}::/64`; // las que empiezan en ceros no son una red de verdad
+}
 
 export type Uso = { clave: string; cuanto?: number; maximo: number; horas?: number };
 

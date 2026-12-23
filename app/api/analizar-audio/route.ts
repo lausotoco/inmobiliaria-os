@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { soloEquipo } from "@/lib/equipo";
 
 export const maxDuration = 60;
 
@@ -69,6 +70,9 @@ async function extraerConClaude(
 }
 
 export async function POST(request: NextRequest) {
+  const rechazo = await soloEquipo();
+  if (rechazo) return rechazo;
+
   // Transcripción: Groq (gratis) o OpenAI — el que esté configurado
   const groqKey = process.env.GROQ_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;

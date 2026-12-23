@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizarTelefono, formatearTelefono } from "@/lib/telefono";
 import { enlaceWhatsApp } from "@/lib/mensaje-whatsapp";
 import { escaparHtml } from "@/lib/telegram";
-import { TOPES, avisarUnaVez, claveDe, seExcede } from "@/lib/limites";
+import { TOPES, avisarUnaVez, claveDe, redDe, seExcede } from "@/lib/limites";
 import {
   OPCIONES_MUNICIPIO,
   OPCIONES_PRESUPUESTO,
@@ -128,13 +128,19 @@ export async function POST(request: NextRequest) {
 
   // Freno a los robots: una persona de verdad no llega a estos topes
   const ip = ipDe(request);
-  const claves = { celular: claveDe("lead-celular", tel.normalizado), conexion: claveDe("lead-conexion", ip ?? "") };
+  const claves = { celular: claveDe("lead-celular", tel.normalizado), conexion: claveDe("lead-conexion", redDe(ip ?? "")) };
   const pasado = await seExcede(supabase, [
     { clave: claves.celular, maximo: TOPES.formularioCelular },
     ...(ip ? [{ clave: claves.conexion, maximo: TOPES.formularioConexion }] : []),
     { clave: "lead-total", maximo: TOPES.formularioTotal },
   ]);
   if (pasado === claves.celular) {
+    await avisarUnaVez(
+      supabase,
+      claves.celular,
+      24,
+      `<b>Un mismo celular llenó el formulario más de ${TOPES.formularioCelular} veces hoy</b>\nEs el ${escaparHtml(tel.normalizado)}. Ya quedó guardado con lo primero que puso. Si cambió algo, escríbele.`
+    );
     // El mismo celular ya quedó registrado hoy: sigue su camino con el código que ya tiene
     const { data: ultimo } = await supabase
       .from("leads_compradores")

@@ -35,14 +35,18 @@ export function whatsappConfigurado(): boolean {
   return !!via() && !!idDelTelefono();
 }
 
+const iguales = (a: string, b: string) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
 /** Meta firma cada aviso con la clave secreta de la app (cabecera X-Hub-Signature-256). */
 export function firmaValida(cuerpo: string, cabecera: string | null): boolean {
   const secreto = process.env.WHATSAPP_APP_SECRET;
   if (!secreto || !cabecera?.startsWith("sha256=")) return false;
   const esperada = createHmac("sha256", secreto).update(cuerpo, "utf8").digest("hex");
   const dada = cabecera.slice(7);
-  if (dada.length !== esperada.length) return false;
-  return timingSafeEqual(Buffer.from(dada), Buffer.from(esperada));
+  return iguales(dada, esperada);
 }
 
 /** Kapso firma cada aviso con el secreto del webhook (cabecera X-Webhook-Signature, sin prefijo). */
@@ -50,8 +54,7 @@ export function firmaKapsoValida(cuerpo: string, cabecera: string | null): boole
   const secreto = process.env.KAPSO_WEBHOOK_SECRET?.trim();
   if (!secreto || !cabecera) return false;
   const esperada = createHmac("sha256", secreto).update(cuerpo, "utf8").digest("hex");
-  if (cabecera.length !== esperada.length) return false;
-  return timingSafeEqual(Buffer.from(cabecera), Buffer.from(esperada));
+  return iguales(cabecera, esperada);
 }
 
 /** "573001234567" → "3001234567" (celular colombiano). Otro país: se deja igual. */

@@ -1,7 +1,8 @@
 "use client";
 
-// app/acuerdo/[token]/page.tsx — Acuerdo con el agente, por enlace (sin login).
-// El agente lo lee, escribe nombre y documento y toca "Acepto": firma
+// app/acuerdo/[token]/page.tsx — Acuerdo con el agente, por enlace.
+// Con el enlace se lee, sin cédulas, teléfonos ni correos. Para aceptarlo, el agente
+// entra con su cuenta, escribe nombre y documento y toca "Acepto": firma
 // electrónica simple (Ley 527/1999 art. 7 · Decreto 2364/2012). Se puede
 // imprimir o guardar como PDF desde el mismo enlace.
 
@@ -27,8 +28,10 @@ export default function AcuerdoPublicoPage() {
   const [acepto, setAcepto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
+  const [conSesion, setConSesion] = useState(false);
 
   useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setConSesion(!!data.user));
     supabase.rpc("acuerdo_publico", { p_token: token }).then(({ data }) => {
       setAcuerdo(data ?? null);
       if (data?.agente?.nombre) setNombre(data.agente.nombre);
@@ -48,8 +51,10 @@ export default function AcuerdoPublicoPage() {
     setAcuerdo(data ?? null);
   }
 
+  const entrar = `/login?siguiente=${encodeURIComponent(`/acuerdo/${token}`)}`;
+
   if (cargando) return <main className="min-h-screen px-6 py-20 text-center text-sm" style={{ backgroundColor: C.fondo, color: C.gris }}>Cargando acuerdo…</main>;
-  if (!acuerdo) return <main className="min-h-screen px-6 py-20 text-center" style={{ backgroundColor: C.fondo, color: C.negro }}><p className="text-xl font-semibold">Este acuerdo no está disponible</p><p className="mt-2 text-sm" style={{ color: C.gris }}>El enlace puede ser incorrecto o haber sido retirado.</p></main>;
+  if (!acuerdo) return <main className="min-h-screen px-6 py-20 text-center" style={{ backgroundColor: C.fondo, color: C.negro }}><p className="text-xl font-semibold">Este acuerdo no está disponible</p><p className="mx-auto mt-2 max-w-md text-sm" style={{ color: C.gris }}>El enlace puede ser incorrecto, haberse vencido o haber sido retirado. Si ya lo aceptaste, <a href={entrar} className="underline underline-offset-4">inicia sesión</a> para verlo. Si no, pídele uno nuevo a KYRELO.</p></main>;
 
   const d: DatosAcuerdo = {
     tipo: acuerdo.tipo,
@@ -98,6 +103,24 @@ export default function AcuerdoPublicoPage() {
                   <span className="font-semibold">{acuerdo.aceptado_nombre}</span>, documento {acuerdo.aceptado_documento}, el {fechaLarga(acuerdo.aceptado_at)}.
                 </p>
                 <p className="mt-1 text-[12px]" style={{ color: C.gris }}>Por KYRELO: {d.firmante.nombre}{d.firmante.documento ? `, ${d.firmante.documento}` : ""} · {d.firmante.marca}.</p>
+              </div>
+            ) : acuerdo.puede_aceptar === false ? (
+              <div className="no-imprimir">
+                <p className="text-[11px] font-semibold uppercase" style={{ color: C.cobre, letterSpacing: "0.14em" }}>{acuerdo.estado === "anulado" ? "Acuerdo anulado" : acuerdo.vencido ? "Enlace vencido" : "Aceptar este acuerdo"}</p>
+                <p className="mt-2 text-[14px] leading-relaxed">
+                  {acuerdo.estado === "anulado"
+                    ? "Este acuerdo ya no se puede aceptar."
+                    : acuerdo.vencido
+                      ? "Pasaron más de 30 días desde que se envió. Pídele a KYRELO uno nuevo."
+                      : acuerdo.completo
+                        ? "Solo lo puede aceptar el agente, desde su cuenta."
+                        : conSesion
+                          ? "Este acuerdo es de otra cuenta. Sal de la que tienes abierta y entra con la tuya."
+                          : "Para aceptarlo, entra con tu cuenta de agente de KYRELO. Así queda claro que fuiste tú."}
+                </p>
+                {!acuerdo.completo && !conSesion && (
+                  <a href={entrar} className="mt-5 inline-block rounded-full px-8 py-3 text-[13px] font-semibold text-white" style={{ backgroundColor: C.negro }}>Iniciar sesión para aceptar</a>
+                )}
               </div>
             ) : (
               <div className="no-imprimir">

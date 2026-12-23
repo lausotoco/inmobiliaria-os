@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { soloEquipo } from "@/lib/equipo";
 
 const SYSTEM_PROMPT = `Eres un asistente que extrae información de inmuebles a partir de anuncios inmobiliarios colombianos.
 Debes responder SOLO con un JSON válido, sin markdown ni texto adicional.
@@ -28,6 +29,9 @@ Convierte siempre el precio a número entero sin formato. Por ejemplo: "$450.000
 Si el texto menciona "millones", multiplica. Por ejemplo: "450 millones" → 450000000.`;
 
 export async function POST(request: NextRequest) {
+  const rechazo = await soloEquipo();
+  if (rechazo) return rechazo;
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return NextResponse.json(

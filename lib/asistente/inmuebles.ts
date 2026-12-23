@@ -131,9 +131,20 @@ function porSenas(texto: string, vitrina: Inmueble[], primera: boolean): string 
   return hallados.length === 1 ? hallados[0].ref : null;
 }
 
+/**
+ * De cuáles se puede hablar con esta persona: los publicados, el del anuncio que la trajo y el que ya venían
+ * hablando. Adivinar la referencia de uno sin publicar no sirve.
+ */
+export function conversables(todos: Inmueble[], texto: string, anuncio: Anuncio | null, yaHablan: string | null | undefined): Inmueble[] {
+  const ref = anuncio ? referenciaEn(texto) ?? referenciaEn(textoDelAnuncio(anuncio)) : null;
+  return todos.filter((p) => p.publicada_web || p.ref === ref || p.ref === yaHablan);
+}
+
+const textoDelAnuncio = (a: Anuncio | null) => [a?.headline, a?.body, a?.welcome_message?.text, a?.source_url].filter(Boolean).join("\n");
+
 /** Por cuál inmueble escribe: manda la referencia del mensaje, luego la del anuncio, el nombre y al final las señas. */
 export function reconocer(texto: string, anuncio: Anuncio | null, todos: Inmueble[], primera = false): string | null {
-  const delAnuncio = [anuncio?.headline, anuncio?.body, anuncio?.welcome_message?.text, anuncio?.source_url].filter(Boolean).join("\n");
+  const delAnuncio = textoDelAnuncio(anuncio);
   for (const ref of [referenciaEn(texto), referenciaEn(delAnuncio)]) if (ref && todos.some((p) => p.ref === ref)) return ref;
   const vitrina = enVitrina(todos);
   return porNombre(texto, vitrina) ?? porNombre(delAnuncio, vitrina) ?? porSenas(texto, vitrina, primera);

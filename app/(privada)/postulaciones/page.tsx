@@ -308,9 +308,13 @@ export default function MarketplaceControl() {
                     {(p.link_fotos || p.fotos_url) && (
                       <p className="px-7 pb-5 text-[12px] text-[#5F5E5A]">
                         <span className="uppercase tracking-[0.12em] text-[9px] mr-2">Fotos</span>
-                        <a href={p.link_fotos || p.fotos_url} target="_blank" rel="noreferrer" className="text-[#1A1A18] underline underline-offset-4 break-all">
-                          {p.link_fotos || p.fotos_url}
-                        </a>
+                        {/^https?:\/\//i.test(p.link_fotos || p.fotos_url) ? (
+                          <a href={p.link_fotos || p.fotos_url} target="_blank" rel="noreferrer" className="text-[#1A1A18] underline underline-offset-4 break-all">
+                            {p.link_fotos || p.fotos_url}
+                          </a>
+                        ) : (
+                          <span className="break-all">{p.link_fotos || p.fotos_url}</span>
+                        )}
                       </p>
                     )}
                     {(d.direccion || d.amenidades) && (

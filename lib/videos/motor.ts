@@ -63,8 +63,9 @@ export async function gastoMotorMes(admin: SupabaseClient): Promise<number> {
 /** El motor se identifica con el secreto compartido (MOTOR_SECRETO, igual en Netlify y en GitHub). */
 export function secretoMotorValido(dado: string | null): boolean {
   const esperado = process.env.MOTOR_SECRETO;
-  if (!esperado || !dado || dado.length !== esperado.length) return false;
-  return timingSafeEqual(Buffer.from(dado), Buffer.from(esperado));
+  if (!esperado || !dado) return false;
+  const [a, b] = [Buffer.from(dado), Buffer.from(esperado)];
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** Tope de gasto de Claude del motor en el mes (dólares). Al pasar la mitad, Laura recibe un aviso. */

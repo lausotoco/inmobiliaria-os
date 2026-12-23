@@ -12,12 +12,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
-  // A dónde volver después de entrar (solo rutas del portal del agente)
+  // A dónde volver después de entrar (solo el portal del agente o un acuerdo)
   const [siguiente, setSiguiente] = useState("");
 
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get("siguiente") ?? "";
-    if (s.startsWith("/broker") && !s.startsWith("//")) setSiguiente(s);
+    if (/^\/broker(\/|$|\?)/.test(s) || /^\/acuerdo\/\w+$/.test(s)) setSiguiente(s);
   }, []);
 
   async function iniciarSesion(e: React.FormEvent) {

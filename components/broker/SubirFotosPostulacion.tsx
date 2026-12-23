@@ -48,7 +48,7 @@ export default function SubirFotosPostulacion({
         continue;
       }
 
-      const ruta = `postulaciones/${tempId}/${Date.now()}-${i}.${foto.extension}`;
+      const ruta = `postulaciones/${tempId}/${crypto.randomUUID()}.${foto.extension}`;
 
       const { error } = await supabase.storage
         .from('propiedades')

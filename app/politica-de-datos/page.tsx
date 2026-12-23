@@ -106,9 +106,10 @@ export default function Page() {
         <div>
           <H2>4. Qué significa “de forma anónima”</H2>
           <p className="mt-2">
-            Cuando publicamos tu requerimiento en nuestra red, los brokers ven únicamente
-            las características de lo que buscas: municipio, zona, rango de presupuesto,
-            tipo de vivienda, número de habitaciones y plazo. <strong>Tu nombre, tu número
+            Cuando publicamos tu requerimiento, cualquiera que entre a nuestra página ve
+            únicamente las características de lo que buscas: municipio, zona, rango de
+            presupuesto, tipo de vivienda, número de habitaciones, plazo, forma de pago y
+            tus preferencias para el inmueble. <strong>Tu nombre, tu número
             de teléfono y tu correo nunca se publican</strong> ni se entregan a ningún
             broker. El contacto contigo lo hacemos siempre nosotros.
           </p>
@@ -117,9 +118,11 @@ export default function Page() {
         <div>
           <H2>5. Tu autorización</H2>
           <p className="mt-2">
-            Solo tratamos tus datos si marcas la casilla de autorización, que es libre,
-            previa, expresa e informada, y que nunca viene marcada por defecto. Guardamos
-            junto a tu registro la fecha y hora exactas en que la aceptaste y la versión
+            Solo tratamos tus datos si nos autorizas, de forma libre, previa, expresa e
+            informada. En nuestros formularios lo haces al marcar la casilla de
+            autorización, que nunca viene marcada por defecto. Por WhatsApp, al seguir la
+            conversación después de leer para qué los usamos. Guardamos junto a tu registro
+            la fecha y hora exactas en que la aceptaste y la versión
             del texto que viste (actualmente{" "}
             <span className="font-mono text-[13px]">{VERSION_AUTORIZACION}</span>), para
             poder demostrar qué autorizaste exactamente.

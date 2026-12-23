@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 /* ============================================================
    Qué puede rastrear Google
    ------------------------------------------------------------
-   Público:  la home, el catálogo /inmuebles, las landings de
+   Público:  la home, las páginas de las marcas, el catálogo /inmuebles, las landings de
              captación /casas/*, /verificacion y /politica-de-datos.
    Privado:  la zona interna, los portafolios, el portal de brokers
              y /gracias (que además lleva noindex en la página).
@@ -22,6 +22,11 @@ const BASE =
 export default function robots(): MetadataRoute.Robots {
   const publicas = [
     "/$",
+    "/inmobiliaria",
+    "/plataforma",
+    "/marketing",
+    "/para/",
+    "/video-inmueble",
     "/inmuebles",
     "/inmuebles/",
     "/casas/",

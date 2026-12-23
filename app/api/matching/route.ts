@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { soloEquipo } from "@/lib/equipo";
 import { createClient } from "@/lib/supabase/server";
 
 export async function POST(request: NextRequest) {
+  const rechazo = await soloEquipo();
+  if (rechazo) return rechazo;
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -11,12 +15,6 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return NextResponse.json({ mensaje: "No autorizado." }, { status: 401 });
-  }
 
   try {
     const { requerimiento_id } = await request.json();

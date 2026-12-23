@@ -4,7 +4,7 @@
 //  POST  → { accion }: firmar_subida · registrar_toma · borrar_toma ·
 //          firmar_logo · registrar_logo · enviar · descartar
 // Sin cuenta (navegador que empezó el borrador, o con el enlace de WhatsApp) se
-// puede todo: al pedir la vista previa deja su nombre y su WhatsApp, y el pago va
+// puede todo, menos descartar con solo el enlace: al pedir la vista previa deja su nombre y su WhatsApp, y el pago va
 // por WhatsApp. No se pide registro (8 oct 2026).
 
 import { NextRequest } from "next/server";
@@ -24,13 +24,14 @@ import {
   pesoArchivo,
   recalcularPesoTomas,
   sinCache,
+  soloPorEnlace,
   visitante,
   type Visitante,
 } from "@/lib/videos/servidor";
 import { configWompi, precioDesbloqueo } from "@/lib/videos/wompi";
 import { avisarLaura, escaparHtml } from "@/lib/telegram";
 import { lanzarMotor } from "@/lib/videos/motor";
-import { TOPES, claveDe, hayEspacio, seExcede } from "@/lib/limites";
+import { TOPES, avisarUnaVez, claveDe, hayEspacio, seExcede } from "@/lib/limites";
 import {
   CASILLAS,
   CASILLA_RECORRIDO,
@@ -156,6 +157,14 @@ async function enlaceLogo(s: Visitante, ruta?: string | null) {
   return data?.signedUrl ?? null;
 }
 
+/** La ficha, sin el contacto del agente para quien solo tiene el enlace. */
+function fichaVisible(s: Visitante, video: Record<string, any>) {
+  const ficha = { ...((video.ficha ?? {}) as Ficha & { nota_desbloqueo?: string }) };
+  if (!s.esInterno) delete ficha.nota_desbloqueo;
+  if (soloPorEnlace(s, video)) for (const k of ["aviso_nombre", "aviso_whatsapp", "aviso_acepto_at"] as const) delete ficha[k];
+  return ficha;
+}
+
 /** Sin cuenta, un video ajeno pide entrar (puede ser el de un agente que no ha iniciado sesión). */
 const noEncontrado = (s: Visitante) =>
   s.userId ? fallo(404, "No encontramos este video.") : fallo(401, "Inicia sesión para ver este video.", { entrar: true });
@@ -186,7 +195,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     video: {
       id: video.id,
       codigo: codigoVideo(video.id),
-      ficha: video.ficha ?? {},
+      ficha: fichaVisible(s, video),
       estilo: video.estilo,
       voz_en_off: video.voz_en_off,
       estado: video.estado,
@@ -209,6 +218,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     // Sin cuenta: el aviso y el pago van por WhatsApp. El precio se muestra
     // desde que pide la vista previa (no hay precios en la página pública).
     sin_cuenta: !video.agente_id,
+    puede_descartar: !soloPorEnlace(s, video),
     precio: video.agente_id || video.estado !== "borrador" ? precioDesbloqueo() : null,
     pago_en_linea: !!configWompi() && !!video.agente_id,
     pagos: pagos ?? [],
@@ -234,7 +244,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   const r = await cambiarVideo(s.admin, video.id, EDITABLE, cambios);
   if (!r.ok) return fallo(409, r.mensaje);
-  return sinCache({ ok: true, ficha: r.video.ficha });
+  return sinCache({ ok: true, ficha: fichaVisible(s, r.video) });
 }
 
 /** Freno antes de dar permisos de subida: cuánto cabe y cuánto lleva hoy este pedido, esta conexión o esta cuenta. */
@@ -251,7 +261,12 @@ async function frenoSubida(s: Visitante, req: NextRequest, videoId: string, byte
     ...par("pedido", videoId, TOPES.archivosPedido, TOPES.bytesPedido),
     ...(s.userId ? par("cuenta", s.userId, TOPES.archivosCuenta, TOPES.bytesCuenta) : []),
     ...(red ? par("conexion", red, TOPES.archivosConexion, TOPES.bytesConexion) : []),
+    ...(red ? [{ clave: claveDe("archivos-conexion-2h", red), cuanto: archivos, maximo: TOPES.archivosConexion2h, horas: 2 }] : []),
   ]);
+  if (!pasado && (await seExcede(s.admin, [{ clave: s.userId ? "bytes-total-cuentas" : "bytes-total", cuanto: archivos * MAX_BYTES_ARCHIVO, maximo: TOPES.bytesTotal, horas: 2 }]))) {
+    await avisarUnaVez(s.admin, "bytes-total", 6, "<b>Están pidiendo subir demasiado material de video</b>\nPor ahora dejé de recibir más; se abre solo en un par de horas. Puede ser un robot. Si te escribe un agente, recíbele el material por WhatsApp.");
+    return fallo(503, "En este momento no podemos recibir más material por aquí. Escríbenos por WhatsApp y te ayudamos.");
+  }
   return pasado ? fallo(429, "Hoy ya se subió mucho material para este video. Escríbenos por WhatsApp y te ayudamos a terminarlo.") : null;
 }
 
@@ -536,6 +551,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     // ── Descartar: libera el cupo y borra los archivos ──
     case "descartar": {
       const desde = ["borrador", "rechazado", "vista_previa"];
+      if (soloPorEnlace(s, video)) return fallo(403, "Para descartar este video, escríbenos por WhatsApp.");
       if (!desde.includes(video.estado)) return fallo(409, "Este video no se puede descartar ahora.");
       const r = await cambiarVideo(s.admin, video.id, desde, {
         estado: "descartado",

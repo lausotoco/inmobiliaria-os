@@ -478,7 +478,7 @@ export default function FormRequerimiento({
 
         {/* ── Preferencias: lo ven los brokers ── */}
         <label className={etiqueta}>
-          Preferencias del cliente (las ven los brokers)
+          Preferencias del cliente (las ve cualquiera en internet)
           <textarea
             name="preferencias"
             rows={3}
@@ -493,7 +493,7 @@ export default function FormRequerimiento({
 
         {/* ── Nota para el broker: también pública ── */}
         <label className={etiqueta}>
-          Nota para el broker (opcional, la ven los brokers)
+          Nota para el broker (opcional, la ve cualquiera en internet)
           <textarea
             name="nota_broker"
             rows={2}

@@ -13,6 +13,8 @@ export default async function LayoutPrivado({
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
+  const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user.id).maybeSingle();
+  if (!perfil || perfil.rol === "broker") redirect("/broker");
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
