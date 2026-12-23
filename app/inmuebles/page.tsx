@@ -35,7 +35,7 @@ function urlImagen(ruta: string) {
 }
 
 export default async function InmueblesPage() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase.rpc("captaciones_publicas");
   const inmuebles: any[] = data ?? [];
 

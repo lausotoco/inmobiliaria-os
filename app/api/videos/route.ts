@@ -120,7 +120,7 @@ async function crearSinCuenta(req: NextRequest) {
   if (!admin) return fallo(500, "Falta configurar el servidor. Avísale a KYRELO.");
   await limpiarInvitados(admin);
 
-  const token = tokenInvitado() ?? nuevoTokenInvitado();
+  const token = (await tokenInvitado()) ?? nuevoTokenInvitado();
   const invitado = huellaInvitado(token);
   const { data: abierto } = await admin
     .from("videos_inmueble")

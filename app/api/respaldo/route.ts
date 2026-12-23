@@ -14,7 +14,7 @@ const FOTOS = "propiedades";
 const POR_CARPETA = 1000;
 
 export async function POST(req: NextRequest) {
-  const { data: { user } } = await createClient().auth.getUser();
+  const { data: { user } } = await (await createClient()).auth.getUser();
   if (!user) return fallo(401, "Inicia sesión para continuar.");
   const admin = createAdminClient();
   if (!admin) return fallo(500, "Falta configurar el servidor.");

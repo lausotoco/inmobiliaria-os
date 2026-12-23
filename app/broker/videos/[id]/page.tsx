@@ -8,7 +8,7 @@
 // su nombre y su WhatsApp (ContactoVistaPrevia); le avisamos por WhatsApp con un
 // enlace para verla y el desbloqueo se paga por WhatsApp.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatoCOP } from '@/lib/utils';
@@ -101,8 +101,8 @@ function Pantalla({ children, derecha, sinCuenta }: { children: React.ReactNode;
   );
 }
 
-export default function VideoInmueble({ params }: { params: { id: string } }) {
-  const id = params.id;
+export default function VideoInmueble({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
   const router = useRouter();
   const [datos, setDatos] = useState<Datos | null>(null);
   const [ficha, setFicha] = useState<Ficha>({});

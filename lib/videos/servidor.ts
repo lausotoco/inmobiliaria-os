@@ -55,13 +55,13 @@ const DIAS_BORRADOR_INVITADO = 15;
 const huella = (prefijo: string, valor: string) => createHash("sha256").update(`${prefijo}:${valor}`).digest("hex");
 
 /** La llave del navegador, si ya empezó un video sin cuenta. */
-export function tokenInvitado(): string | null {
-  const t = cookies().get(COOKIE_INVITADO)?.value ?? "";
+export async function tokenInvitado(): Promise<string | null> {
+  const t = (await cookies()).get(COOKIE_INVITADO)?.value ?? "";
   return /^[A-Za-z0-9_-]{32,64}$/.test(t) ? t : null;
 }
 
-export function invitadoActual(): string | null {
-  const t = tokenInvitado();
+export async function invitadoActual(): Promise<string | null> {
+  const t = await tokenInvitado();
   return t ? huella("kv-invitado", t) : null;
 }
 
@@ -103,8 +103,8 @@ export function enlaceAgente(origen: string, video: { id: string; agente_id: str
   return k ? `${origen}/api/videos/${video.id}/acceso?k=${k}` : `${origen}/broker/videos/${video.id}`;
 }
 
-function enlacesDelNavegador(): string[] {
-  const crudo = cookies().get(COOKIE_ENLACES)?.value ?? "";
+async function enlacesDelNavegador(): Promise<string[]> {
+  const crudo = (await cookies()).get(COOKIE_ENLACES)?.value ?? "";
   return crudo
     .split(",")
     .map((par) => par.split("."))
@@ -113,8 +113,8 @@ function enlacesDelNavegador(): string[] {
 }
 
 /** Suma un video a la cookie de enlaces del navegador. */
-export function guardarEnlace(res: NextResponse, id: string, k: string) {
-  const crudo = cookies().get(COOKIE_ENLACES)?.value ?? "";
+export async function guardarEnlace(res: NextResponse, id: string, k: string) {
+  const crudo = (await cookies()).get(COOKIE_ENLACES)?.value ?? "";
   const pares = crudo.split(",").filter((par) => par && !par.startsWith(`${id}.`));
   const nuevo = [`${id}.${k}`, ...pares].slice(0, MAX_ENLACES).join(",");
   res.cookies.set(COOKIE_ENLACES, nuevo, {
@@ -135,12 +135,12 @@ export function huellaRed(req: NextRequest): string | null {
 
 /** Quién está pidiendo, con o sin cuenta. Error si no tiene cuenta ni borrador. */
 export async function visitante(): Promise<Visitante | NextResponse> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const invitado = invitadoActual();
-  const enlaces = enlacesDelNavegador();
+  const invitado = await invitadoActual();
+  const enlaces = await enlacesDelNavegador();
   if (!user && !invitado && enlaces.length === 0) return fallo(401, "Inicia sesión para continuar.", { entrar: true });
   const admin = createAdminClient();
   if (!admin) return fallo(500, "Falta configurar el servidor. Avísale a KYRELO.");

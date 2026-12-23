@@ -10,7 +10,8 @@ export function generateStaticParams() {
   return PERFILES.map((p) => ({ perfil: p.id }));
 }
 
-export function generateMetadata({ params }: { params: { perfil: string } }): Metadata {
+export async function generateMetadata({ params: ruta }: { params: Promise<{ perfil: string }> }): Promise<Metadata> {
+  const params = await ruta;
   const p = buscarPerfil(params.perfil);
   if (!p) return {};
   return {
@@ -20,7 +21,8 @@ export function generateMetadata({ params }: { params: { perfil: string } }): Me
   };
 }
 
-export default function Page({ params }: { params: { perfil: string } }) {
+export default async function Page({ params: ruta }: { params: Promise<{ perfil: string }> }) {
+  const params = await ruta;
   const p = buscarPerfil(params.perfil);
   if (!p) notFound();
   return <PerfilLanding id={p.id} />;

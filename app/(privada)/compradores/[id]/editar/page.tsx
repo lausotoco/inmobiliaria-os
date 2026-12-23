@@ -7,12 +7,11 @@ import FormCalificacion from "@/components/compradores/FormCalificacion";
    deja una entrada nueva en el historial. Un comprador que era C
    en septiembre puede ser A en octubre sin que se pierda el rastro. */
 
-export default async function EditarCalificacionPage({
-  params,
-}: {
-  params: { id: string };
+export default async function EditarCalificacionPage({ params: ruta }: {
+  params: Promise<{ id: string }>;
 }) {
-  const supabase = createClient();
+  const params = await ruta;
+  const supabase = await createClient();
 
   const [{ parametros, version }, cli, cal] = await Promise.all([
     cargarConfig(supabase),

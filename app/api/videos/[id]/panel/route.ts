@@ -39,11 +39,12 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 const TIPOS_ENTREGA: string[] = [...ENTREGAS.map((e) => e.v), ...Object.values(PREVIAS_PORTADA)];
 
-export async function GET(req: NextRequest, { params }: Ctx) {
+export async function GET(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await sesion();
   if (s instanceof Response) return s;
   if (!s.esInterno) return fallo(403, "Solo para el equipo de KYRELO.");
@@ -110,7 +111,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   });
 }
 
-export async function POST(req: NextRequest, { params }: Ctx) {
+export async function POST(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await sesion();
   if (s instanceof Response) return s;
   if (!s.esInterno) return fallo(403, "Solo para el equipo de KYRELO.");

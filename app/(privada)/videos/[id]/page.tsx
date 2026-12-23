@@ -4,7 +4,7 @@
 // descargar las tomas, subir la vista previa y los finales, publicar,
 // pedir que regrabe, desbloquear a mano y liberar espacio.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatoCOP } from '@/lib/utils';
 import { enlaceWhatsApp } from '@/lib/mensaje-whatsapp';
@@ -177,8 +177,8 @@ function Dato({ t, v }: { t: string; v: React.ReactNode }) {
   );
 }
 
-export default function PanelVideo({ params }: { params: { id: string } }) {
-  const id = params.id;
+export default function PanelVideo({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState<{ tono: 'ok' | 'error'; texto: string } | null>(null);

@@ -10,11 +10,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function Page({
-  searchParams,
+export default async function Page({
+  searchParams: consulta,
 }: {
-  searchParams: { wa?: string | string[] };
+  searchParams: Promise<{ wa?: string | string[] }>;
 }) {
+  const searchParams = await consulta;
   const crudo = Array.isArray(searchParams.wa) ? searchParams.wa[0] : searchParams.wa;
   return (
     <>

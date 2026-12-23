@@ -3,7 +3,7 @@ import { cargarConfig } from "@/lib/calificacion/datos";
 import FormCalificacion from "@/components/compradores/FormCalificacion";
 
 export default async function NuevoCompradorPage() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { parametros, version } = await cargarConfig(supabase);
 
   return (

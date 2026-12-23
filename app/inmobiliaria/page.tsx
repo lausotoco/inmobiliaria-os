@@ -39,7 +39,7 @@ const COMPRADORES = [
 ];
 
 export default async function InmobiliariaPage() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase.rpc("captaciones_publicas");
   const inmuebles: any[] = (data ?? []).slice(0, 4);
 

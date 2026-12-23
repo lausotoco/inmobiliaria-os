@@ -7,7 +7,8 @@ import { ENTREGAS, NOMBRE_DESCARGA, codigoVideo, extensionDe } from "@/lib/video
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params: ruta }: { params: Promise<{ id: string }> }) {
+  const params = await ruta;
   const s = await visitante();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);

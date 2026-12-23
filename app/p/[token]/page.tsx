@@ -12,7 +12,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: { token: string } };
+type Props = { params: Promise<{ token: string }> };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -27,8 +27,9 @@ const C = {
   cobre: "#B87333",
 };
 
-export default async function PortafolioPublicoPage({ params }: Props) {
-  const supabase = createClient();
+export default async function PortafolioPublicoPage({ params: ruta }: Props) {
+  const params = await ruta;
+  const supabase = await createClient();
 
   const { data: portafolio, error } = await supabase.rpc(
     "portafolio_publico",

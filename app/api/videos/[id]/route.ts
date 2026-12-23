@@ -72,7 +72,7 @@ export const dynamic = "force-dynamic";
 
 const EDITABLE = ["borrador", "rechazado"];
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 // ── Ficha: solo se guardan los campos conocidos, con su tipo ──
 const num = (v: unknown) => {
@@ -169,7 +169,8 @@ function fichaVisible(s: Visitante, video: Record<string, any>) {
 const noEncontrado = (s: Visitante) =>
   s.userId ? fallo(404, "No encontramos este video.") : fallo(401, "Inicia sesión para ver este video.", { entrar: true });
 
-export async function GET(_req: NextRequest, { params }: Ctx) {
+export async function GET(_req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await visitante();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);
@@ -228,7 +229,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   });
 }
 
-export async function PATCH(req: NextRequest, { params }: Ctx) {
+export async function PATCH(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await visitante();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);
@@ -270,7 +272,8 @@ async function frenoSubida(s: Visitante, req: NextRequest, videoId: string, byte
   return pasado ? fallo(429, "Hoy ya se subió mucho material para este video. Escríbenos por WhatsApp y te ayudamos a terminarlo.") : null;
 }
 
-export async function POST(req: NextRequest, { params }: Ctx) {
+export async function POST(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await visitante();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);

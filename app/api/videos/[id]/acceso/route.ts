@@ -6,7 +6,8 @@ import { enlaceValido, esUuid, guardarEnlace, origenDe } from "@/lib/videos/serv
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: ruta }: { params: Promise<{ id: string }> }) {
+  const params = await ruta;
   const origen = origenDe(req);
   const k = req.nextUrl.searchParams.get("k") ?? "";
   if (!esUuid(params.id) || !enlaceValido(params.id, k)) return NextResponse.redirect(`${origen}/video-inmueble`);

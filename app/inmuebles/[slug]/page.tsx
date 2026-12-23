@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-type Props = { params: { slug: string } };
+type Props = { params: Promise<{ slug: string }> };
 
 // ── Landing pública de un inmueble captado · quiet luxury ──
 // Diseñada como página de destino para campañas de Google Ads:
@@ -28,12 +28,13 @@ function urlImagen(ruta: string) {
 }
 
 async function obtenerInmueble(slug: string) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data } = await supabase.rpc("captacion_publica", { p_slug: slug });
   return data ?? null;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params: ruta }: Props): Promise<Metadata> {
+  const params = await ruta;
   const p = await obtenerInmueble(params.slug);
   if (!p) return { title: `Inmueble no disponible — ${APP.marca}` };
 
@@ -57,7 +58,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function InmueblePublicoPage({ params }: Props) {
+export default async function InmueblePublicoPage({ params: ruta }: Props) {
+  const params = await ruta;
   const p = await obtenerInmueble(params.slug);
   const waDigits = APP.whatsapp.replace(/\D/g, "");
 

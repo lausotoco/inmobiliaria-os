@@ -10,9 +10,10 @@ import { aplicarTransaccion, configWompi, consultarTransaccion, nuevaReferencia,
 
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
-export async function POST(req: NextRequest, { params }: Ctx) {
+export async function POST(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await sesion();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);
@@ -46,7 +47,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   return sinCache({ url });
 }
 
-export async function PUT(req: NextRequest, { params }: Ctx) {
+export async function PUT(req: NextRequest, { params: ruta }: Ctx) {
+  const params = await ruta;
   const s = await sesion();
   if (s instanceof Response) return s;
   const video = await cargarVideo(s, params.id);

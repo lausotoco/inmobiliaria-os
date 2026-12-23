@@ -1,3 +1,7 @@
 [build]
   command = "npm run build"
   publish = ".next"
+
+# La versión 16 de Next pide Node 20.9 o más
+[build.environment]
+  NODE_VERSION = "22"

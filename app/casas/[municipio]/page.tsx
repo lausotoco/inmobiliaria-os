@@ -12,7 +12,7 @@ import {
 const BASE =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://kyrelocorp.com";
 
-type Props = { params: { municipio: string } };
+type Props = { params: Promise<{ municipio: string }> };
 
 /* Genera las 7 rutas en el build. Un municipio con activo:false
    desaparece de aquí y su URL responde 404 real. */
@@ -20,7 +20,8 @@ export function generateStaticParams() {
   return MUNICIPIOS.filter((m) => m.activo).map((m) => ({ municipio: m.slug }));
 }
 
-export function generateMetadata({ params }: Props): Metadata {
+export async function generateMetadata({ params: ruta }: Props): Promise<Metadata> {
+  const params = await ruta;
   const m = buscarMunicipio(params.municipio);
   if (!m) return { title: "Página no encontrada | KYRELO" };
 
@@ -43,7 +44,8 @@ export function generateMetadata({ params }: Props): Metadata {
   };
 }
 
-export default function Page({ params }: Props) {
+export default async function Page({ params: ruta }: Props) {
+  const params = await ruta;
   const municipio = buscarMunicipio(params.municipio);
   if (!municipio) notFound();
   return (

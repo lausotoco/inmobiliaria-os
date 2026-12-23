@@ -7,7 +7,7 @@ const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
 
 /** null si quien pide es del equipo de KYRELO; si no, la respuesta de rechazo. Lo que no se puede confirmar se rechaza. */
 export async function soloEquipo(): Promise<NextResponse | null> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ mensaje: "Inicia sesión para continuar." }, { status: 401 });
   const { data: perfil } = await supabase.from("profiles").select("rol, organization_id").eq("id", user.id).maybeSingle();
