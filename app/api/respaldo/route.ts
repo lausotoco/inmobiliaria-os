@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { conCodigo } from "@/lib/supabase/codigo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisarLaura } from "@/lib/telegram";
 import { fallo, sinCache } from "@/lib/videos/servidor";
@@ -14,12 +15,14 @@ const FOTOS = "propiedades";
 const POR_CARPETA = 1000;
 
 export async function POST(req: NextRequest) {
-  const { data: { user } } = await (await createClient()).auth.getUser();
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return fallo(401, "Inicia sesión para continuar.");
   const admin = createAdminClient();
   if (!admin) return fallo(500, "Falta configurar el servidor.");
   const { data: perfil } = await admin.from("profiles").select("rol, organization_id").eq("id", user.id).maybeSingle();
   if (perfil?.rol !== "owner" || perfil.organization_id !== ORG_ID) return fallo(403, "La copia solo la puede descargar la dueña de KYRELO.");
+  if (!(await conCodigo(supabase))) return fallo(401, "Vuelve a entrar y escribe el código de tu celular.");
 
   const c = await req.json().catch(() => ({}));
   if (c.accion === "empezar") {

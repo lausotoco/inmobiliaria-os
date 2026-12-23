@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { conCodigo } from "@/lib/supabase/codigo";
 import Sidebar from "@/components/ui/Sidebar";
 
 export default async function LayoutPrivado({
@@ -15,6 +16,7 @@ export default async function LayoutPrivado({
   if (!user) redirect("/login");
   const { data: perfil } = await supabase.from("profiles").select("rol").eq("id", user.id).maybeSingle();
   if (!perfil || perfil.rol === "broker") redirect("/broker");
+  if (!(await conCodigo(supabase))) redirect("/codigo");
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">

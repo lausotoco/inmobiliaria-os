@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { conCodigo } from "@/lib/supabase/codigo";
 
 // Páginas públicas que la gente escribe a mano
 const ESCRITAS_A_MANO = [
@@ -31,7 +32,8 @@ function paginaParecida(ruta: string): string | null {
  * y los portafolios /p/[token].
  * Regla de roles:
  *  - rol 'broker' (o sin perfil) → SOLO puede estar en /broker
- *  - cualquier otro rol (owner, agente, etc.) → zona privada normal
+ *  - cualquier otro rol (owner, agente, etc.) → zona privada normal,
+ *    después de escribir el código del celular en /codigo
  */
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -130,6 +132,7 @@ export async function updateSession(request: NextRequest) {
       .eq("id", user.id)
       .maybeSingle();
     const esInterno = !!perfil && perfil.rol !== "broker";
+    const faltaCodigo = esInterno && !(await conCodigo(supabase));
 
     // Deja pasar /nueva-clave aunque haya sesión (viene del enlace de reset)
     if (path === "/nueva-clave") {
@@ -139,7 +142,15 @@ export async function updateSession(request: NextRequest) {
     // Con sesión iniciada, login/registro/recuperar redirigen a su casa
     if (path === "/login" || path === "/registro-broker" || path === "/recuperar") {
       const url = request.nextUrl.clone();
-      url.pathname = esInterno ? "/dashboard" : "/broker";
+      url.pathname = faltaCodigo ? "/codigo" : esInterno ? "/dashboard" : "/broker";
+      return NextResponse.redirect(url);
+    }
+
+    // El equipo entra con contraseña y código: sin el código solo ve lo público
+    if (esInterno && !esPublica && faltaCodigo !== (path === "/codigo")) {
+      const url = request.nextUrl.clone();
+      url.pathname = faltaCodigo ? "/codigo" : "/dashboard";
+      url.search = "";
       return NextResponse.redirect(url);
     }
 

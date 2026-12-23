@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { conCodigo } from "@/lib/supabase/codigo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redDe } from "@/lib/limites";
 
@@ -144,17 +145,21 @@ export async function visitante(): Promise<Visitante | NextResponse> {
   if (!user && !invitado && enlaces.length === 0) return fallo(401, "Inicia sesión para continuar.", { entrar: true });
   const admin = createAdminClient();
   if (!admin) return fallo(500, "Falta configurar el servidor. Avísale a KYRELO.");
-  if (!user) return { userId: null, email: "", creadoEn: null, esInterno: false, perfil: null, admin, invitado, enlaces };
+  const sinCuenta: Visitante = { userId: null, email: "", creadoEn: null, esInterno: false, perfil: null, admin, invitado, enlaces };
+  if (!user) return sinCuenta;
   const { data: perfil } = await admin
     .from("profiles")
     .select("nombre, empresa, telefono, rol")
     .eq("id", user.id)
     .maybeSingle();
+  const esInterno = !!perfil && perfil.rol !== "broker";
+  // Al equipo, sin el código del celular, se le trata como a alguien sin cuenta
+  if (esInterno && !(await conCodigo(supabase))) return invitado || enlaces.length ? sinCuenta : fallo(401, "Vuelve a entrar y escribe el código de tu celular.", { entrar: true });
   return {
     userId: user.id,
     email: user.email ?? "",
     creadoEn: user.created_at ?? null,
-    esInterno: !!perfil && perfil.rol !== "broker",
+    esInterno,
     perfil: perfil
       ? { nombre: perfil.nombre ?? null, empresa: perfil.empresa ?? null, telefono: perfil.telefono ?? null }
       : null,
