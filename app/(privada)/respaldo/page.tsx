@@ -36,12 +36,13 @@ async function intentar<T>(f: () => Promise<T>, veces = 3): Promise<T> {
   }
 }
 
-/** Hace la tarea con cada uno, de a cuatro a la vez. La lista puede crecer mientras tanto. */
+/** Hace la tarea con cada uno, de a cuatro a la vez. La lista puede crecer mientras tanto. Si uno falla, paran todos. */
 async function deACuatro<T>(lista: T[], hacer: (x: T) => Promise<void>) {
   let i = 0;
   let enCurso = 0;
+  let falla: unknown = null;
   const trabajar = async () => {
-    while (i < lista.length || enCurso > 0) {
+    while (!falla && (i < lista.length || enCurso > 0)) {
       if (i >= lista.length) {
         await new Promise((r) => setTimeout(r, 50));
         continue;
@@ -50,12 +51,15 @@ async function deACuatro<T>(lista: T[], hacer: (x: T) => Promise<void>) {
       enCurso++;
       try {
         await hacer(x);
+      } catch (e) {
+        falla ??= e;
       } finally {
         enCurso--;
       }
     }
   };
   await Promise.all([1, 2, 3, 4].map(trabajar));
+  if (falla) throw falla;
 }
 
 function enCsv(filas: Fila[]): string {

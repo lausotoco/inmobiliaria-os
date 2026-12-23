@@ -41,11 +41,22 @@ export async function claveDeTabla(tabla: string): Promise<string[] | undefined>
 
 /** Un tramo de una tabla. null si la tabla ya no existe. */
 export async function filasDe(admin: SupabaseClient, tabla: string, clave: string[], desde: number) {
-  let q = admin.from(tabla).select("*", { count: "exact" });
-  for (const c of clave) q = q.order(c);
-  const { data, count, error } = await q.range(desde, desde + FILAS_POR_VEZ - 1);
+  const leer = (orden: string[]) => {
+    let q = admin.from(tabla).select("*", { count: "exact" });
+    for (const c of orden) q = q.order(c);
+    return q.range(desde, desde + FILAS_POR_VEZ - 1);
+  };
+  const otroNombre = "42703"; // la columna no existe: la clave de esta tabla se llama distinto
+  let r = await leer(clave);
+  if (r.error?.code === otroNombre) r = await leer((await tablasDeLaCopia())[tabla] ?? []);
+  if (r.error?.code === otroNombre) {
+    r = await leer([]);
+    // Sin orden no se puede leer por tramos sin repetir ni saltarse filas
+    if ((r.count ?? 0) > FILAS_POR_VEZ) throw new Error("sin clave para leerla por tramos");
+  }
+  const { data, count, error } = r;
   if (error && ["42P01", "PGRST205"].includes(error.code)) return null;
-  if (error) throw new Error(`${tabla}: ${error.message}`);
+  if (error) throw new Error(error.code || error.message);
   return { filas: data ?? [], total: count ?? 0 };
 }
 

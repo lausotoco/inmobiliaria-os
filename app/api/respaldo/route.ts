@@ -55,8 +55,9 @@ export async function POST(req: NextRequest) {
       });
     }
   } catch (e) {
-    console.error("respaldo:", (e as Error)?.message);
-    return fallo(500, "No se pudo leer una parte de los datos. Inténtalo de nuevo.");
+    const parte = c.accion === "tabla" ? String(c.tabla) : c.accion === "cuentas" ? "cuentas de acceso" : "fotos";
+    console.error("respaldo:", parte, (e as Error)?.message);
+    return fallo(500, `No se pudo leer «${parte}» (${String((e as Error)?.message).slice(0, 80)}). Mándale esta pantalla a Claude.`);
   }
   return fallo(400, "Acción no válida.");
 }
