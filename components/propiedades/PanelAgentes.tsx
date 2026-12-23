@@ -250,7 +250,7 @@ export default function PanelAgentes({
             />
           </label>
           <label className="text-xs text-neutro">
-            Margen de negociación (lo ven los agentes con cuenta)
+            Margen de negociación (solo lo ves tú)
             <input
               value={form.margen_negociacion}
               onChange={(e) => setForm({ ...form, margen_negociacion: e.target.value })}
@@ -259,7 +259,7 @@ export default function PanelAgentes({
             />
           </label>
           <label className="col-span-2 text-xs text-neutro">
-            Estado jurídico (lo ve el agente)
+            Estado jurídico (lo ve el agente que aceptes)
             <input
               value={form.nota_juridica}
               onChange={(e) => setForm({ ...form, nota_juridica: e.target.value })}

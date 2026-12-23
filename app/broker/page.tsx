@@ -805,7 +805,7 @@ export default function PortalBroker() {
                   const comision = Number(i.comision_pct ?? 3);
                   const tuParte = i.precio ? Number(i.precio) * (comision / 100) * Number(i.pct_comparte ?? 0.5) : null;
                   const condiciones = [
-                    i.precio_negociable ? (i.margen_negociacion ? `Negociable · ${i.margen_negociacion}` : 'Precio negociable') : null,
+                    i.precio_negociable ? 'Precio negociable' : null,
                     i.acepta_permuta ? 'Acepta permuta' : null,
                     i.libre_gravamenes ? 'Libre de gravámenes' : null,
                     i.acepta_credito ? 'Acepta crédito' : null,
@@ -982,7 +982,7 @@ export default function PortalBroker() {
 
                         <p className="mt-6 text-[9px] uppercase tracking-[0.15em] text-[#5F5E5A]">Condiciones del negocio</p>
                         <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3">
-                          <Spec etiqueta="Precio" valor={inm.precio_negociable ? (inm.margen_negociacion ? `Negociable · ${inm.margen_negociacion}` : 'Negociable') : 'No negociable'} />
+                          <Spec etiqueta="Precio" valor={inm.precio_negociable ? 'Negociable' : 'No negociable'} />
                           <Spec etiqueta="Permuta" valor={inm.acepta_permuta ? 'Sí acepta' : 'No acepta'} />
                           <Spec etiqueta="Crédito" valor={inm.acepta_credito ? 'Sí acepta' : 'Solo contado'} />
                           <Spec etiqueta="Subsidio" valor={inm.acepta_subsidio ? 'Sí acepta' : null} />
