@@ -19,6 +19,7 @@ const ENLACES_AGENTE = [
   { href: "/videos", etiqueta: "Videos por inmueble" },
   { href: "/documentos", etiqueta: "Documentos" },
   { href: "/configuracion/score", etiqueta: "Configuración" },
+  { href: "/respaldo", etiqueta: "Copia de seguridad" },
 ];
 
 const ENLACES_BROKER = [
