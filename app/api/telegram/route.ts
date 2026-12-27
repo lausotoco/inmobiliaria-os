@@ -4,7 +4,10 @@ import { cambiarVideo, enlaceAgente } from "@/lib/videos/servidor";
 import { codigoVideo, tituloVideo, type Ficha } from "@/lib/videos/config";
 import { dispararMotor, enlaceWhatsapp } from "@/lib/videos/motor";
 import { avisarListo } from "@/lib/videos/whatsapp";
-import { avisarPortafolio, chatsDelAviso, mandarRecordatorio, retomarBot } from "@/lib/asistente/whatsapp";
+import { avisarPortafolio, chatsDelAviso, contestarPendiente, mandarRecordatorio, retomarBot, tomarNuevo } from "@/lib/asistente/whatsapp";
+import { mandarRespuesta, numeroDelAviso, parteDelDia, prepararRespuesta, yaQuedo } from "@/lib/asistente/pendientes";
+import { seguirAparte } from "@/lib/aparte";
+import { seExcede } from "@/lib/limites";
 import { avisoEn, enlazarAviso, inmueblesKyrelo, paraEscoger, referenciaEn } from "@/lib/asistente/inmuebles";
 import { escaparHtml, vieneDeTelegram } from "@/lib/telegram";
 
@@ -53,6 +56,13 @@ async function enviar(chatId: number, texto: string, teclado?: unknown) {
     parse_mode: "HTML",
     ...(teclado ? { reply_markup: teclado } : {}),
   });
+}
+
+/** Rafael contesta aparte: Telegram espera pocos segundos. */
+async function queConteste(db: NonNullable<ReturnType<typeof admin>>, numero: string) {
+  const seguir = seguirAparte();
+  if (seguir) seguir(contestarPendiente(db, numero));
+  else await contestarPendiente(db, numero);
 }
 
 /** Guarda el aviso en su inmueble y le cuenta a Laura quién había preguntado ya por él. */
@@ -507,8 +517,7 @@ export async function POST(req: NextRequest) {
               cliente_id: clienteId,
               titulo: "Tu portafolio KYRELO",
               mensaje_personal: "Estas son las opciones que encajan con lo que buscas. Marca las que te interesan y las conseguimos por ti.",
-              estado: "enviado",
-              fecha_envio: new Date().toISOString(),
+              estado: "borrador", // sin mandar, hasta que Laura toque «Mandárselas»
             })
             .select("id, token")
             .single();
@@ -535,12 +544,32 @@ export async function POST(req: NextRequest) {
         }
         await db.from("matches").update({ estado: "aceptado" }).eq("id", matchId).select("id");
         await marcar("✅ En el portafolio");
-        // El comprador recibe el enlace de su portafolio por WhatsApp
-        const wa = ei ? { ok: false, mensaje: "ya estaba en el portafolio" } : await avisarPortafolio(db, clienteId, pf.token, 1);
+        const cuantas = (count ?? 0) + (ei ? 0 : 1);
+        if (!ei) await db.from("portafolios").update({ estado: "borrador" }).eq("id", pf.id).select("id");
         await enviar(
           chatId,
-          `En el portafolio de ${nombre} (${(count ?? 0) + (ei ? 0 : 1)} inmuebles): https://kyrelocorp.com/p/${pf.token}\n` +
-            (wa.ok ? "Ya le mandé el enlace por WhatsApp." : `No le mandé el enlace por WhatsApp (${wa.mensaje ?? "error"}).`)
+          ei
+            ? `Esa ya estaba en el portafolio de ${escaparHtml(nombre)}.`
+            : `En el portafolio de ${escaparHtml(nombre)}: ${cuantas === 1 ? "1 opción" : `${cuantas} opciones`}. Todavía no se lo he mandado: cuando termines de escoger, toca el botón y le llega un solo mensaje.\nhttps://kyrelocorp.com/p/${pf.token}`,
+          ei ? undefined : { inline_keyboard: [[{ text: cuantas === 1 ? "Mandársela" : `Mandarle las ${cuantas}`, callback_data: `pf_env:${clienteId}` }]] }
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      // El comprador recibe el enlace de su portafolio, con todas las opciones, en un solo mensaje
+      if (data.startsWith("pf_env:")) {
+        const cliente = data.slice(7);
+        const { data: pf } = await db.from("portafolios").select("estado").eq("cliente_id", cliente).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (pf && pf.estado !== "borrador") {
+          await enviar(chatId, "Ya se las había mandado.");
+          return NextResponse.json({ ok: true });
+        }
+        const r = await avisarPortafolio(db, cliente);
+        const quien = escaparHtml(r.quien ?? "el comprador");
+        await enviar(
+          chatId,
+          r.ok ? `Listo, ya le llegaron a ${quien}.${r.callado ? " Rafael está callado en ese chat; si quieres que él le siga, tócalo." : ""}` : r.aMano ? `Ya pasaron 24 horas desde el último mensaje de ${quien}, así que lo mandas tú desde tu celular: el mensaje ya está escrito.` : `No le llegó a ${quien} (${escaparHtml(r.mensaje ?? "error")}).`,
+          r.aMano ? { inline_keyboard: [[{ text: "Abrir WhatsApp con el mensaje", url: r.aMano }]] } : r.callado ? { inline_keyboard: [[{ text: "Que siga Rafael", callback_data: `wa_bot:${r.callado}` }]] } : undefined
         );
         return NextResponse.json({ ok: true });
       }
@@ -553,8 +582,43 @@ export async function POST(req: NextRequest) {
 
       // Laura devuelve una conversación de WhatsApp al asistente
       if (data.startsWith("wa_bot:")) {
-        const ok = await retomarBot(db, data.slice(7));
-        await enviar(chatId, ok ? "Listo, el asistente retoma esa conversación." : "No encontré esa conversación.");
+        const numero = data.slice(7);
+        const r = await retomarBot(db, numero);
+        await enviar(
+          chatId,
+          !r.ok ? "No encontré esa conversación." : r.contesta ? "Listo, Rafael sigue en ese chat y ya le contesta lo último que escribió." : r.tarde ? "Listo, pero su último mensaje es de hace más de 24 horas y Rafael no le puede escribir de primero. Cuando esa persona vuelva a escribir, él le contesta." : "Listo, Rafael sigue en ese chat."
+        );
+        if (r.contesta) await queConteste(db, numero);
+        return NextResponse.json({ ok: true });
+      }
+
+      // Alguien nuevo que Rafael no reconoció como cliente
+      if (data.startsWith("wa_ate:")) {
+        const numero = data.slice(7);
+        const r = await tomarNuevo(db, numero, cb.message?.text ?? "", Number(cb.message?.date ?? 0));
+        await enviar(chatId, r.mensaje);
+        if (r.contesta) await queConteste(db, numero);
+        return NextResponse.json({ ok: true });
+      }
+
+      // Lo que la persona esperaba ya está resuelto
+      if (data.startsWith("wa_ok:")) {
+        await enviar(chatId, escaparHtml(await yaQuedo(db, data.slice(6))));
+        return NextResponse.json({ ok: true });
+      }
+
+      // La respuesta que Laura escribió en Telegram: sale tal como la vio
+      if (data.startsWith("env_")) {
+        const quitar = (texto: string) => tg("editMessageReplyMarkup", { chat_id: chatId, message_id: cb.message?.message_id, reply_markup: { inline_keyboard: [[{ text: texto, callback_data: "nada" }]] } });
+        if (data === "env_no") {
+          await quitar("Cancelado");
+          return NextResponse.json({ ok: true });
+        }
+        // Un doble toque no lo manda dos veces
+        if (await seExcede(db, [{ clave: `env:${cb.message?.message_id}`, maximo: 1, horas: 48 }])) return NextResponse.json({ ok: true });
+        const r = await mandarRespuesta(db, data.slice(6), cb.message?.text ?? "", data.startsWith("env_g:"));
+        await quitar(r.salio ? "✅ Enviado" : "No salió");
+        await enviar(chatId, escaparHtml(r.mensaje), r.botones ? { inline_keyboard: r.botones } : undefined);
         return NextResponse.json({ ok: true });
       }
 
@@ -610,6 +674,12 @@ export async function POST(req: NextRequest) {
     if (msg) {
       const chatId = LAURA_TELEGRAM_ID; // siempre se le contesta a Laura
       const voice = msg.voice ?? msg.audio;
+      // Si responde al aviso de un comprador, eso es lo que quiere contestarle a él
+      const deQuien = msg.reply_to_message?.from?.is_bot ? numeroDelAviso(msg.reply_to_message) : null;
+      if (deQuien === "varios" && !/^\//.test(msg.text ?? "")) {
+        await enviar(chatId, "Ese mensaje habla de varias personas y no sé a cuál contestarle. Responde al aviso de esa persona, o abre su chat con el botón. No mandé nada.");
+        return NextResponse.json({ ok: true });
+      }
 
       // 2a. Nota de voz o audio
       if (voice) {
@@ -622,6 +692,11 @@ export async function POST(req: NextRequest) {
         const texto = await transcribir(audio);
         if (!texto) {
           await enviar(chatId, "No pude transcribir el audio. ¿Está claro y en español?");
+          return NextResponse.json({ ok: true });
+        }
+        const paraEl = deQuien ? await prepararRespuesta(db, deQuien, texto) : null;
+        if (paraEl) {
+          await enviar(chatId, paraEl.texto, { inline_keyboard: paraEl.botones });
           return NextResponse.json({ ok: true });
         }
         const ext = await entender(texto);
@@ -713,6 +788,18 @@ export async function POST(req: NextRequest) {
       // 2b. Texto: si hay un requerimiento "aprobando", este texto son los datos del cliente
       const texto = (msg.text ?? "").trim();
 
+      if (/^\/?hoy$/i.test(texto)) {
+        const parte = await parteDelDia(db);
+        await enviar(chatId, parte?.texto ?? "No hay nada pendiente: nadie te espera y no hay visitas hoy.", parte?.botones.length ? { inline_keyboard: parte.botones } : undefined);
+        return NextResponse.json({ ok: true });
+      }
+
+      const paraEl = deQuien && texto && !avisoEn(texto) ? await prepararRespuesta(db, deQuien, texto) : null;
+      if (paraEl) {
+        await enviar(chatId, paraEl.texto, { inline_keyboard: paraEl.botones });
+        return NextResponse.json({ ok: true });
+      }
+
       // El enlace de un aviso en un portal: queda en su inmueble para que Rafael lo reconozca. Si lo que pegó
       // es el mensaje de una persona interesada, sigue de largo hacia el asistente de ventas
       const aviso = avisoEn(texto);
@@ -781,7 +868,7 @@ export async function POST(req: NextRequest) {
         if (texto === "/start" || texto === "/ayuda") {
           await enviar(
             chatId,
-            "Hola Laura.\n\n• <b>Pega el mensaje que te llegó</b> (y si quieres, quién es: «agente de Bucaramanga, me escribió: …») y te devuelvo la respuesta lista para copiar.\n• Para ajustarla, <b>responde a mi mensaje</b>: «más corto», «ahora dijo que está caro»…\n• <b>Nota de voz de un comprador</b>: te la ordeno con su probabilidad de cierre.\n• <b>Enlace de un aviso en un portal</b>: mándamelo solo y te pregunto de cuál inmueble es, para que Rafael lo reconozca."
+            "Hola Laura.\n\n• <b>Pega el mensaje que te llegó</b> (y si quieres, quién es: «agente de Bucaramanga, me escribió: …») y te devuelvo la respuesta lista para copiar.\n• Para ajustarla, <b>responde a mi mensaje</b>: «más corto», «ahora dijo que está caro»…\n• <b>Nota de voz de un comprador</b>: te la ordeno con su probabilidad de cierre.\n• <b>Enlace de un aviso en un portal</b>: mándamelo solo y te pregunto de cuál inmueble es, para que Rafael lo reconozca.\n• <b>/hoy</b>: a quién contestarle, qué visitas hay y qué está pendiente.\n• <b>Responde al aviso de un comprador</b>, con texto o nota de voz, y yo se lo mando por WhatsApp."
           );
           return NextResponse.json({ ok: true });
         }

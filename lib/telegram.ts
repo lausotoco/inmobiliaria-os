@@ -24,67 +24,38 @@ export function escaparHtml(texto: string): string {
 }
 
 /** Telegram no recibe más de 4.096 letras: un aviso larguísimo llega recortado y sin formato, en vez de perderse. */
-const cuerpoDe = (texto: string) =>
-  texto.length <= 4000 ? { text: texto, parse_mode: "HTML" } : { text: `${texto.replace(/<\/?(?:b|i|a|code)\b[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").slice(0, 3900)}…` };
+const sinFormato = (texto: string) => texto.replace(/<\/?(?:b|i|a|code)\b[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const cuerpoDe = (texto: string) => (texto.length <= 4000 ? { text: texto, parse_mode: "HTML" } : { text: `${sinFormato(texto).slice(0, 3900)}…` });
+/** Un texto cortado a la mitad de un emoji hace que Telegram rechace todo el aviso. */
+const sinEmojiRoto = (texto: string) => texto.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
 
-/** Manda un aviso a Laura. Nunca lanza error: si falla, devuelve false. */
-export async function avisarLaura(
-  texto: string,
-  boton?: { texto: string; url: string },
-  accion?: { texto: string; callback: string }
-): Promise<boolean> {
+type Boton = { text: string; url?: string; callback_data?: string };
+
+/** Aviso a Laura con botones (enlaces https o botones de acción). Nunca lanza error: si falla, devuelve false. */
+export async function avisarLauraBotones(texto: string, filas: Boton[][]): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return false;
-  // Telegram solo acepta botones con enlaces https (no sirve en local).
-  const conBoton = boton && boton.url.startsWith("https://");
-  try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+  // Telegram solo acepta botones con enlaces https (no sirve en local)
+  const validas = filas.map((f) => f.filter((b) => b.callback_data || b.url?.startsWith("https://"))).filter((f) => f.length > 0);
+  const limpio = sinEmojiRoto(texto);
+  const mandar = (cuerpo: Record<string, unknown>) =>
+    fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
+      signal: AbortSignal.timeout(6000), // si Telegram se cuelga, el comprador no se queda sin respuesta
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: LAURA_TELEGRAM_ID,
-        ...cuerpoDe(texto),
-        disable_web_page_preview: true,
-        ...(conBoton || accion
-          ? {
-              reply_markup: {
-                inline_keyboard: [
-                  ...(conBoton ? [[{ text: boton!.texto, url: boton!.url }]] : []),
-                  ...(accion ? [[{ text: accion.texto, callback_data: accion.callback }]] : []),
-                ],
-              },
-            }
-          : {}),
-      }),
+      body: JSON.stringify({ chat_id: LAURA_TELEGRAM_ID, disable_web_page_preview: true, ...cuerpo, ...(validas.length ? { reply_markup: { inline_keyboard: validas } } : {}) }),
     });
-    return r.ok;
+  try {
+    const r = await mandar(cuerpoDe(limpio));
+    if (r.ok) return true;
+    // Lo rechazó por el formato: va otra vez, solo el texto
+    return (await mandar({ text: sinFormato(limpio).slice(0, 3900) })).ok;
   } catch {
     return false;
   }
 }
 
-type Boton = { text: string; url?: string; callback_data?: string };
-
-/** Aviso con varios botones (enlaces https o botones de acción). Nunca lanza error. */
-export async function avisarLauraBotones(texto: string, filas: Boton[][]): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return false;
-  const validas = filas
-    .map((f) => f.filter((b) => b.callback_data || (b.url && b.url.startsWith("https://"))))
-    .filter((f) => f.length > 0);
-  try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: LAURA_TELEGRAM_ID,
-        ...cuerpoDe(texto),
-        disable_web_page_preview: true,
-        ...(validas.length ? { reply_markup: { inline_keyboard: validas } } : {}),
-      }),
-    });
-    return r.ok;
-  } catch {
-    return false;
-  }
+/** Aviso sencillo, con un enlace o una acción si hace falta. */
+export function avisarLaura(texto: string, boton?: { texto: string; url: string }, accion?: { texto: string; callback: string }): Promise<boolean> {
+  return avisarLauraBotones(texto, [...(boton ? [[{ text: boton.texto, url: boton.url }]] : []), ...(accion ? [[{ text: accion.texto, callback_data: accion.callback }]] : [])]);
 }

@@ -88,6 +88,19 @@ export async function enlazarAviso(admin: SupabaseClient, ref: string, texto: st
   return { ok: true, codigo: aviso.codigo, mensaje: `Listo. El aviso ${aviso.codigo} es ${cual}. Desde ahora Rafael lo reconoce.${disponible(p) ? "" : " Ojo: en KYRELO no está disponible, así que Rafael dirá que ya no lo está."}` };
 }
 
+/** Lo que Laura le contestó a un comprador queda en la ficha, para que Rafael lo sepa con los demás. */
+export async function guardarRespuesta(admin: SupabaseClient, ref: string, pregunta: string, respuesta: string): Promise<boolean> {
+  const p = (await inmueblesKyrelo(admin)).find((x) => x.ref === ref);
+  if (!p) return false;
+  const { data: ficha, error } = await admin.from("inmueble_ficha").select("datos").eq("propiedad_id", p.id).maybeSingle();
+  if (error) return false; // sin leerla, guardar borraría lo que tiene
+  const datos = (ficha?.datos as Record<string, unknown>) ?? {};
+  const linea = `${pregunta}: ${respuesta}`.replace(/\s+/g, " ").slice(0, 500);
+  const respuestas = [typeof datos.respuestas === "string" ? datos.respuestas.trim() : "", linea].filter(Boolean).join("\n");
+  const { data } = await admin.from("inmueble_ficha").upsert({ propiedad_id: p.id, datos: { ...datos, respuestas }, actualizado_en: new Date().toISOString() }).select("propiedad_id");
+  return !!data?.length;
+}
+
 /** Los que Laura puede escoger cuando manda un enlace sin decir de cuál es. */
 export const paraEscoger = (todos: Inmueble[]) => todos.filter(disponible).slice(0, 8);
 
@@ -154,6 +167,10 @@ const PREGUNTA = [
   r(`\\bcuanto (?:vale|cuesta|piden|es|sale|esta)\\w*\\b.{0,25}\\b${COSA}\\b`),
   r(`\\b(?:escribo|pregunto|preguntar|averiguar|contacto|comunico|consulto)\\b.{0,15}\\b(?:por|sobre|acerca)\\b.{0,12}\\b${COSA}\\b`),
   r(`(?:^|[^a-z ] ?|\\b(?:hola|buenas|dias|tardes|noches) )(?:ustedes )?venden (?:un|una|el|la) ${COSA}\\b`),
+  // «¿Tienen casas en Chía?», «hay apartamentos de 700 millones» (27 dic 2026). «Quiero más información» no: es el botón
+  // general de la página, por donde también escriben propietarios y agentes. Le llega a Laura (avisarNuevo)
+  r(`\\b(?:tienen|hay|manejan|ofrecen|venden|tendran|habra) (?:\\w+ ){0,2}?(?:casas|apartamentos|aptos|inmuebles|propiedades|viviendas)\\b`),
+  /\b(?:looking for|interested in|want to buy|buy)\b.{0,40}\b(?:house|home|apartment|flat|property)\b|\b(?:house|home|apartment|flat|property)\b.{0,30}\b(?:for sale|available)\b/,
   r(`\\bcliente\\w*\\b.{0,30}\\b${ESE} ${COSA}\\b`),
   /\b(?:sigue|siguen|todavia esta|aun esta|esta|estan) (?:disponibles?|en venta|a la venta)\b|\b(?:todavia|aun) (?:lo|la) (?:tienen?|tienes|venden?)\b/,
   r(`\\b(?:vi|vimos|encontre|contacto|escribo|por|desde|aviso|anuncio|publicad\\w+)\\b.{0,50}\\b${PORTAL}|${PORTAL}\\.com`),
@@ -179,7 +196,7 @@ const claseDe = (t: string) => [/\bcasas?\b/.test(t) ? "casa" : "", r(`\\b${APTO
  */
 function porSenas(texto: string, vitrina: Inmueble[], primera: boolean): string | null {
   const t = enLimpio(texto);
-  if (!preguntaPorInmueble(texto) || /\b(?:busc|necesit)\w+/.test(t)) return null;
+  if (!preguntaPorInmueble(texto) || /\b(?:busc|necesit)\w+|\b(?:tienen|hay|manejan|ofrecen|venden|tendran|habra) (?:\w+ ){0,2}?\w+s\b/.test(t)) return null;
   if (!primera && !r(`\\b(?:${ESE}|tu) (?:\\w+ )?${COSA}\\b`).test(t)) return null;
   const clase = claseDe(t);
   const lugares = MUNICIPIOS.filter((x) => r(`\\b${x}\\b`).test(t));

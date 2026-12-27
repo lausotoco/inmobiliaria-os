@@ -83,6 +83,12 @@ export const GRUPOS: { titulo: string; campos: Campo[] }[] = [
     ],
   },
   {
+    titulo: "Lo que ya le contestaste a compradores",
+    campos: [
+      { clave: "respuestas", pregunta: "Se llena cuando le contestas a un comprador desde Telegram y tocas «Mandar y guardar». Rafael lo usa con los demás", tipo: "largo", ejemplo: "Ej.: Si permiten mascotas: sí, máximo dos por apartamento" },
+    ],
+  },
+  {
     titulo: "Sus avisos en portales",
     campos: [
       // Sirve para reconocer el inmueble (lib/asistente/inmuebles.ts): no está en paraRafael, así que no viaja a Claude
@@ -191,6 +197,7 @@ export function paraRafael(datos: unknown) {
     que_queda_cerca: t("cerca"),
     horarios_de_visita: t("horarios_visita"),
     otros_datos: t("otros", 1000),
+    respuestas_ya_confirmadas: t("respuestas", 2500),
   };
 }
 

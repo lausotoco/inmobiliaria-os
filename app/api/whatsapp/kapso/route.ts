@@ -7,20 +7,17 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { firmaKapsoValida, idDelTelefono } from "@/lib/whatsapp";
+import { firmaKapsoValida, idDelTelefono, numeroLocal } from "@/lib/whatsapp";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
-import { atenderPersona, lauraEscribio, leToca } from "@/lib/asistente/whatsapp";
+import { atenderPersona, avisarNuevo, lauraEscribio, leToca } from "@/lib/asistente/whatsapp";
+import { seguirAparte } from "@/lib/aparte";
+import { avisarLauraBotones, escaparHtml } from "@/lib/telegram";
+import { claveDe, seExcede } from "@/lib/limites";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 // Kapso espera máximo 10 segundos: se le contesta de una vez y el asistente sigue trabajando aparte.
-// waitUntil es de Netlify; si no está (por ejemplo, en el computador), se trabaja antes de contestar.
-type Seguir = (tarea: Promise<unknown>) => void;
-function seguirAparte(): Seguir | null {
-  const contexto = (globalThis as { Netlify?: { context?: { waitUntil?: Seguir } | null } }).Netlify?.context;
-  return contexto?.waitUntil ? (tarea) => contexto.waitUntil!(tarea) : null;
-}
 
 // Lo que espera antes de contestar, por si la persona escribe en varios mensajes seguidos
 const ESPERA = 5000;
@@ -45,10 +42,18 @@ export async function POST(req: NextRequest) {
   const k = m?.kapso ?? {};
   if (!m?.id) return NextResponse.json({ ok: true });
 
+  // Un mensaje de Rafael que WhatsApp aceptó y después no entregó. Va antes de lo que sale, porque también cuenta como salida
+  if (evento === "whatsapp.message.failed") {
+    const para = String(m.to ?? aviso?.conversation?.phone_number ?? "").replace(/\D/g, "");
+    if (para && !(await seExcede(admin, [{ clave: claveDe("rafael-no-llego", para), maximo: 1, horas: 6 }])))
+      await avisarLauraBotones(`<b>WhatsApp: un mensaje no le llegó a ${escaparHtml(String(aviso?.conversation?.contact_name || numeroLocal(para)))}</b>\n${escaparHtml(numeroLocal(para))}\nEscríbele tú desde tu celular.`, [[{ text: "Abrir el chat", url: `https://wa.me/${para}` }]]);
+    return NextResponse.json({ ok: true });
+  }
   // Lo que sale: solo importa lo que escribió Laura desde la app
   if (k.direction === "outbound" || evento === "whatsapp.message.sent") {
     const para = String(m.to ?? aviso?.conversation?.phone_number ?? "").replace(/\D/g, "");
-    if (k.origin === "business_app" && para) await lauraEscribio(admin, para, String(m.text?.body ?? k.content ?? "mensaje"));
+    // Un 👍 suyo a un mensaje no es una respuesta: Rafael sigue
+    if (k.origin === "business_app" && para && m.type !== "reaction") await lauraEscribio(admin, para, String(m.text?.body ?? k.content ?? "mensaje"));
     return NextResponse.json({ ok: true });
   }
   if (evento !== "whatsapp.message.received") return NextResponse.json({ ok: true });
@@ -64,12 +69,16 @@ export async function POST(req: NextRequest) {
     mensaje.type = "text";
     mensaje.text = { body: `[nota de voz] ${voz}` };
   }
-  if (m.type === "audio" && !voz && k.media_url) (mensaje as { kapso_media_url?: string }).kapso_media_url = String(k.media_url);
-  if (!mensaje.from || !(await leToca(admin, mensaje, aviso?.conversation?.kapso?.last_outbound_at))) return NextResponse.json({ ok: true });
+  if (!voz && k.media_url) (mensaje as { kapso_media_url?: string }).kapso_media_url = String(k.media_url);
+  if (!mensaje.from || !(await leToca(admin, mensaje, aviso?.conversation?.kapso?.last_outbound_at))) {
+    await avisarNuevo(admin, mensaje, aviso?.conversation);
+    return NextResponse.json({ ok: true });
+  }
 
   // Si Kapso repite el aviso, el mensaje se atiende una sola vez
-  const { error: repetido } = await admin.from("whatsapp_mensajes").insert({ id: mensaje.id, numero: mensaje.from, tipo: m.type }).select("id");
-  if (repetido) return NextResponse.json({ ok: true });
+  const { error: repetido } = await admin.from("whatsapp_mensajes").insert({ id: mensaje.id, numero: mensaje.from, tipo: m.type, ...(m.type === "image" ? { media: { id: m.image?.id, mime: m.image?.mime_type, kapso: k.media_url } } : {}) }).select("id");
+  // Solo «ya existe» es un repetido. Si la base no contestó, Kapso lo vuelve a mandar en vez de perderse
+  if (repetido) return repetido.code === "23505" ? NextResponse.json({ ok: true }) : new NextResponse("La base no contestó", { status: 500 });
 
   const nombre = String(aviso?.conversation?.contact_name ?? "");
   const seguir = seguirAparte();
