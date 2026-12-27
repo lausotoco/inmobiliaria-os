@@ -4,8 +4,9 @@ import { cambiarVideo, enlaceAgente } from "@/lib/videos/servidor";
 import { codigoVideo, tituloVideo, type Ficha } from "@/lib/videos/config";
 import { dispararMotor, enlaceWhatsapp } from "@/lib/videos/motor";
 import { avisarListo } from "@/lib/videos/whatsapp";
-import { avisarPortafolio, mandarRecordatorio, retomarBot } from "@/lib/asistente/whatsapp";
-import { vieneDeTelegram } from "@/lib/telegram";
+import { avisarPortafolio, chatsDelAviso, mandarRecordatorio, retomarBot } from "@/lib/asistente/whatsapp";
+import { avisoEn, enlazarAviso, inmueblesKyrelo, paraEscoger, referenciaEn } from "@/lib/asistente/inmuebles";
+import { escaparHtml, vieneDeTelegram } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -52,6 +53,19 @@ async function enviar(chatId: number, texto: string, teclado?: unknown) {
     parse_mode: "HTML",
     ...(teclado ? { reply_markup: teclado } : {}),
   });
+}
+
+/** Guarda el aviso en su inmueble y le cuenta a Laura quién había preguntado ya por él. */
+async function cargarAviso(db: NonNullable<ReturnType<typeof admin>>, ref: string, texto: string) {
+  const r = await enlazarAviso(db, ref, texto);
+  const chats = r.ok && r.codigo ? await chatsDelAviso(db, r.codigo, ref) : [];
+  const callados = chats.filter((c) => c.callado).slice(0, 8);
+  const lineas = chats.map((c) => `• ${escaparHtml(c.quien)}: ${c.callado ? "Rafael está callado en ese chat. Si quieres que siga él, toca el botón." : "Rafael sigue con esos datos cuando te vuelva a escribir."}`);
+  await enviar(
+    LAURA_TELEGRAM_ID,
+    escaparHtml(r.mensaje) + (lineas.length ? `\n\n<b>Ya habían preguntado por ese aviso:</b>\n${lineas.join("\n")}` : ""),
+    callados.length ? { inline_keyboard: callados.map((c) => [{ text: `Que Rafael siga con ${c.quien}`.slice(0, 60), callback_data: `wa_bot:${c.numero}` }]) } : undefined
+  );
 }
 
 async function descargarAudio(fileId: string): Promise<Blob | null> {
@@ -544,6 +558,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true });
       }
 
+      // Laura dice de cuál inmueble es el aviso de un portal. El enlace viene en el mismo mensaje del botón
+      if (data.startsWith("avi:")) {
+        await cargarAviso(db, data.slice(4), cb.message?.text ?? "");
+        return NextResponse.json({ ok: true });
+      }
+
       if (data.startsWith("descartar:")) {
         const reqId = data.split(":")[1];
         const { data: r } = await db
@@ -692,6 +712,25 @@ export async function POST(req: NextRequest) {
 
       // 2b. Texto: si hay un requerimiento "aprobando", este texto son los datos del cliente
       const texto = (msg.text ?? "").trim();
+
+      // El enlace de un aviso en un portal: queda en su inmueble para que Rafael lo reconozca. Si lo que pegó
+      // es el mensaje de una persona interesada, sigue de largo hacia el asistente de ventas
+      const aviso = avisoEn(texto);
+      const loDemas = texto.replace(/\S*(?:fincaraiz|metrocuadrado|ciencuadras|mercadolibre|properati)\.com\S*/gi, " ").trim();
+      if (aviso && loDemas.length <= 90 && !/interes|informaci|\b(hola|buen[oa]s|quiero|quisiera|me gust|precio|vi )/i.test(loDemas)) {
+        const ref = referenciaEn(loDemas);
+        if (ref) await cargarAviso(db, ref, texto);
+        else {
+          const opciones = paraEscoger(await inmueblesKyrelo(db));
+          await enviar(
+            chatId,
+            opciones.length ? `¿De cuál inmueble es este aviso?\n${escaparHtml(aviso.enlace)}` : "No tienes captaciones disponibles para ponerle ese aviso.",
+            opciones.length ? { inline_keyboard: opciones.map((p) => [{ text: `${p.ref} · ${p.titulo ?? "Inmueble"}`.slice(0, 60), callback_data: `avi:${p.ref}` }]) } : undefined
+          );
+        }
+        return NextResponse.json({ ok: true });
+      }
+
       if (texto) {
         const { data: pend } = await db
           .from("requerimientos")
@@ -742,7 +781,7 @@ export async function POST(req: NextRequest) {
         if (texto === "/start" || texto === "/ayuda") {
           await enviar(
             chatId,
-            "Hola Laura.\n\n• <b>Pega el mensaje que te llegó</b> (y si quieres, quién es: «agente de Bucaramanga, me escribió: …») y te devuelvo la respuesta lista para copiar.\n• Para ajustarla, <b>responde a mi mensaje</b>: «más corto», «ahora dijo que está caro»…\n• <b>Nota de voz de un comprador</b>: te la ordeno con su probabilidad de cierre."
+            "Hola Laura.\n\n• <b>Pega el mensaje que te llegó</b> (y si quieres, quién es: «agente de Bucaramanga, me escribió: …») y te devuelvo la respuesta lista para copiar.\n• Para ajustarla, <b>responde a mi mensaje</b>: «más corto», «ahora dijo que está caro»…\n• <b>Nota de voz de un comprador</b>: te la ordeno con su probabilidad de cierre.\n• <b>Enlace de un aviso en un portal</b>: mándamelo solo y te pregunto de cuál inmueble es, para que Rafael lo reconozca."
           );
           return NextResponse.json({ ok: true });
         }

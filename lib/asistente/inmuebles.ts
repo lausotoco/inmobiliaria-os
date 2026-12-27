@@ -3,7 +3,7 @@
 // Cada anuncio de Meta lleva la referencia del inmueble («SAB-076») en el mensaje con el que la
 // persona escribe, en el título o en la pregunta del formulario. Con esa referencia el asistente
 // abre la ficha de Captaciones y contesta con sus datos. Si no hay referencia, lo reconoce por el
-// nombre del conjunto o pregunta cuál es.
+// enlace de su aviso en un portal, por el nombre del conjunto o pregunta cuál es.
 // A Claude solo le llega lo que arma fichaPublica: los datos públicos y lo que Laura llenó en «Datos
 // para Rafael» (inmueble_ficha.datos). Nunca la dirección, el propietario, el margen de negociación,
 // las notas jurídicas, la matrícula ni la columna «privado».
@@ -15,7 +15,8 @@ import { codigoSabana } from "@/lib/utils";
 
 const SITIO = "https://kyrelocorp.com";
 
-export type Inmueble = Propiedad & { ref: string };
+/** avisos: los enlaces de sus anuncios en portales, uno por línea. Sirven para reconocerlo; a Claude no le llegan. */
+export type Inmueble = Propiedad & { ref: string; avisos?: string | null };
 
 /** Lo que Meta cuenta del anuncio que trajo a la persona. */
 export type Anuncio = { headline?: string; body?: string; source_id?: string; source_url?: string; welcome_message?: { text?: string } };
@@ -27,9 +28,68 @@ export function referenciaEn(texto: string | null | undefined): string | null {
 }
 
 export async function inmueblesKyrelo(admin: SupabaseClient): Promise<Inmueble[]> {
-  const { data } = await admin.from("propiedades").select("*").eq("es_captacion", true);
-  return ((data ?? []) as Propiedad[]).filter((p) => p.consecutivo !== null).map((p) => ({ ...p, ref: codigoSabana(p.consecutivo) }));
+  const [{ data }, { data: fichas }] = await Promise.all([
+    admin.from("propiedades").select("*").eq("es_captacion", true),
+    admin.from("inmueble_ficha").select("propiedad_id, avisos:datos->>avisos"),
+  ]);
+  const avisos = new Map(((fichas ?? []) as unknown as { propiedad_id: string; avisos: string | null }[]).map((f) => [f.propiedad_id, f.avisos]));
+  return ((data ?? []) as Propiedad[]).filter((p) => p.consecutivo !== null).map((p) => ({ ...p, ref: codigoSabana(p.consecutivo), avisos: avisos.get(p.id) ?? null }));
 }
+
+// ── Avisos en portales (27 dic 2026) ──
+// Quien escribe desde Fincaraíz trae el código y el enlace del aviso, no la referencia de KYRELO:
+// «Estoy interesado en su inmueble 194688661 que vi por https://www.fincaraiz.com.co/inmueble/194688661».
+// Laura guarda ese enlace en el inmueble, desde el panel o por Telegram, y el código basta para saber cuál es.
+
+/** El primer enlace de un portal que haya en un texto, sin lo que va después de «?», con su código. */
+export function avisoEn(texto: string | null | undefined): { enlace: string; codigo: string } | null {
+  for (const linea of (texto ?? "").split(/\s+/)) {
+    const enlace = ENLACE_PORTAL.exec(linea)?.[0].replace(/[).,;:!»"']+$/, "").slice(0, 300);
+    const codigo = enlace?.match(/\d{6,}/g)?.pop();
+    if (enlace && codigo) return { enlace: /^https?:/i.test(enlace) ? enlace : `https://${enlace}`, codigo };
+  }
+  return null;
+}
+const ENLACE_PORTAL = /(?:https?:\/\/|(?<![\w./@-]))(?:[\w-]+\.)*(?:fincaraiz|metrocuadrado|ciencuadras|mercadolibre|properati)\.com(?:\.co)?\/[^\s?#<>]*/i;
+
+const codigosDe = (p: Inmueble) =>
+  new Set([...(p.avisos ?? "").split(/\s+/), p.url_original, p.codigo].flatMap((x) => (x ?? "").split(/[?#]/)[0].match(/\d{6,}/g)?.pop() ?? []));
+
+/** El inmueble cuyo aviso nombra la persona, por el enlace o por el código solo. */
+export function porAviso(texto: string, todos: Inmueble[]): string | null {
+  const numeros = texto.match(/\d{6,}/g);
+  if (!numeros) return null;
+  const hallados = todos.filter((p) => {
+    const suyos = codigosDe(p);
+    return numeros.some((n) => suyos.has(n));
+  });
+  return hallados.length === 1 ? hallados[0].ref : null;
+}
+
+/** Guarda el enlace de un aviso en su inmueble. Devuelve lo que se le contesta a Laura. */
+export async function enlazarAviso(admin: SupabaseClient, ref: string, texto: string): Promise<{ ok: boolean; mensaje: string; codigo?: string }> {
+  const aviso = avisoEn(texto);
+  if (!aviso) return { ok: false, mensaje: "No pude leer el código de ese enlace. Ábrelo en el portal, copia la dirección completa y mándamela otra vez." };
+  const todos = await inmueblesKyrelo(admin);
+  const p = todos.find((x) => x.ref === ref);
+  if (!p) return { ok: false, mensaje: `No encontré ${ref} en tus captaciones.` };
+  const cual = `${p.ref} · ${p.titulo ?? "Inmueble"}`;
+  const dueno = porAviso(aviso.codigo, todos);
+  if (dueno === ref) return { ok: true, codigo: aviso.codigo, mensaje: `Ese aviso ya estaba en ${cual}. Rafael lo reconoce.` };
+  if (dueno) return { ok: false, mensaje: `Ese aviso ya está en ${dueno}. Si es de ${ref}, bórralo primero en «Datos para Rafael» de ${dueno}.` };
+  const { data: ficha, error } = await admin.from("inmueble_ficha").select("datos").eq("propiedad_id", p.id).maybeSingle();
+  if (error) return { ok: false, mensaje: "No pude leer la ficha. No cambié nada; intenta de nuevo." }; // sin leerla, guardar borraría lo que tiene
+  const datos = { ...((ficha?.datos as Record<string, unknown>) ?? {}), avisos: [p.avisos?.trim(), aviso.enlace].filter(Boolean).join("\n") };
+  const { data: guardado } = await admin
+    .from("inmueble_ficha")
+    .upsert({ propiedad_id: p.id, datos, actualizado_en: new Date().toISOString() })
+    .select("propiedad_id");
+  if (!guardado?.length) return { ok: false, mensaje: "No se pudo guardar. Intenta de nuevo." };
+  return { ok: true, codigo: aviso.codigo, mensaje: `Listo. El aviso ${aviso.codigo} es ${cual}. Desde ahora Rafael lo reconoce.${disponible(p) ? "" : " Ojo: en KYRELO no está disponible, así que Rafael dirá que ya no lo está."}` };
+}
+
+/** Los que Laura puede escoger cuando manda un enlace sin decir de cuál es. */
+export const paraEscoger = (todos: Inmueble[]) => todos.filter(disponible).slice(0, 8);
 
 const disponible = (p: Inmueble) => p.estado === "disponible";
 /** Los que se pueden nombrar sin que la persona traiga la referencia. */
@@ -132,20 +192,23 @@ function porSenas(texto: string, vitrina: Inmueble[], primera: boolean): string 
 }
 
 /**
- * De cuáles se puede hablar con esta persona: los publicados, el del anuncio que la trajo y el que ya venían
+ * De cuáles se puede hablar con esta persona: los publicados, el del anuncio o el aviso que la trajo y el que ya venían
  * hablando. Adivinar la referencia de uno sin publicar no sirve.
  */
 export function conversables(todos: Inmueble[], texto: string, anuncio: Anuncio | null, yaHablan: string | null | undefined): Inmueble[] {
   const ref = anuncio ? referenciaEn(texto) ?? referenciaEn(textoDelAnuncio(anuncio)) : null;
-  return todos.filter((p) => p.publicada_web || p.ref === ref || p.ref === yaHablan);
+  const delPortal = porAviso(texto, todos);
+  return todos.filter((p) => p.publicada_web || p.ref === ref || p.ref === delPortal || p.ref === yaHablan);
 }
 
 const textoDelAnuncio = (a: Anuncio | null) => [a?.headline, a?.body, a?.welcome_message?.text, a?.source_url].filter(Boolean).join("\n");
 
-/** Por cuál inmueble escribe: manda la referencia del mensaje, luego la del anuncio, el nombre y al final las señas. */
+/** Por cuál inmueble escribe: manda la referencia del mensaje, luego la del anuncio, el aviso del portal, el nombre y al final las señas. */
 export function reconocer(texto: string, anuncio: Anuncio | null, todos: Inmueble[], primera = false): string | null {
   const delAnuncio = textoDelAnuncio(anuncio);
   for (const ref of [referenciaEn(texto), referenciaEn(delAnuncio)]) if (ref && todos.some((p) => p.ref === ref)) return ref;
+  const delPortal = porAviso(texto, todos); // aunque ya no esté disponible: así Rafael lo puede decir
+  if (delPortal) return delPortal;
   const vitrina = enVitrina(todos);
   return porNombre(texto, vitrina) ?? porNombre(delAnuncio, vitrina) ?? porSenas(texto, vitrina, primera);
 }

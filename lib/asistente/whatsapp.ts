@@ -15,7 +15,7 @@ import { avisarLaura, avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import type { MensajeWa } from "@/lib/videos/whatsapp";
 import { AVISO_WHATSAPP, RESPUESTA_DATOS, guardarAutorizacion } from "@/lib/autorizaciones";
 import { TOPES, avisarUnaVez, claveDe, olvidarUso, seExcede } from "@/lib/limites";
-import { conversables, enCorto, fichaPublica, inmueblesKyrelo, nombraUno, preguntaPorInmueble, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
+import { avisoEn, conversables, enCorto, fichaPublica, inmueblesKyrelo, nombraUno, paraEscoger, porAviso, preguntaPorInmueble, reconocer, referenciaEn, type Anuncio, type Ficha, type Inmueble, sinTildes } from "@/lib/asistente/inmuebles";
 import { FUERA_DE_VENTANA, descargarDeKapso, descargarMedia, enviarPlantilla, enviarTexto, mostrarEscribiendo, numeroInternacional, numeroLocal, type Envio } from "@/lib/whatsapp";
 
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
@@ -180,7 +180,7 @@ El orden es: primero conoce la casa, después resuelve sus dudas. Cuando la quie
 - «disponible»: false: dile que en este momento no está disponible, sin explicar por qué, y ofrécele lo mismo que cuando no le sirve.
 - Un agente que pregunta por ese inmueble para un cliente suyo (rol "agente"): pasar_a_laura = true con motivo "agente con cliente para" y la referencia, y contesta solo «Listo, lo revisamos y te escribimos por aquí.»
 - Las referencias (SAB-000) son internas: no las escribas en la respuesta. En inmueble_ref va la referencia del inmueble del que hablan, solo si cambió o si no estaba en el estado.
-Si el estado no trae «inmueble» pero sí «otros_inmuebles», y la persona habla de uno concreto sin que quede claro cuál, pregúntale cuál es y nombra máximo tres que coincidan con lo que dijo. Cuando lo sepas, pon su referencia en inmueble_ref. Si solo busca casa, sigue el camino del comprador.
+Si el estado no trae «inmueble» pero sí «otros_inmuebles», y la persona habla de uno concreto sin que quede claro cuál, pregúntale cuál es y nombra máximo tres que coincidan con lo que dijo. Si solo hay uno en «otros_inmuebles» y la persona llegó por el aviso de un portal, salúdala y pregúntale en una frase si es ese, con el nombre, el municipio y el precio («¿Es el apartamento de El Molino, en Cajicá, de $320 millones?»); no digas que no lo tienes a la mano. Cuando lo sepas, pon su referencia en inmueble_ref. Si solo busca casa, sigue el camino del comprador.
 
 Propietario (rol "propietario"): pregunta tipo de inmueble, municipio y precio, y guárdalo en inmueble. Con los tres, dile que lo revisan y le cuentan si lo pueden tomar, y pasar_a_laura = true con motivo "propietario". No hables de porcentajes ni de compradores.
 
@@ -589,12 +589,46 @@ async function vitrinaDe(admin: SupabaseClient, c: Conversacion, todos: Inmueble
   const ref = c.datos?.inmueble_ref ?? null;
   const p = todos.find((x) => x.ref === ref);
   if (p) return { inmueble: await fichaPublica(admin, p), otros: enCorto(todos, p.ref) };
-  if (!c.datos?.anuncio && !(c.historial ?? []).some((h) => h.de === "persona" && DE_UNO.test(h.texto))) return null;
+  if (!c.datos?.anuncio && !(c.historial ?? []).some((h) => h.de === "persona" && (DE_UNO.test(h.texto) || !!avisoEn(h.texto)))) return null;
   const otros = enCorto(todos, null);
   return otros.length ? { inmueble: null, otros } : null;
 }
 
 const nombreInmueble = (p: Inmueble) => `${p.ref} · ${p.titulo ?? "Inmueble"}${p.precio ? ` · ${pesos(p.precio)}` : ""}`;
+
+/** Llegó por el aviso de un portal que no está en ningún inmueble: Laura toca cuál es y queda guardado (lo atiende /api/telegram). */
+async function avisarSinEnlazar(numero: string, quien: string, enlace: string, todos: Inmueble[]) {
+  const opciones = paraEscoger(todos);
+  if (!opciones.length) return;
+  await avisarLauraBotones(
+    [
+      "<b>Llegó por un aviso que Rafael no conoce</b>",
+      `${escaparHtml(quien)} · ${escaparHtml(numeroLocal(numero))}`,
+      escaparHtml(enlace),
+      "",
+      "¿De cuál inmueble es? Tócalo y Rafael lo reconoce desde ahora. Si no es tuyo, no hagas nada.",
+    ].join("\n"),
+    [...opciones.map((p) => [{ text: `${p.ref} · ${p.titulo ?? "Inmueble"}`.slice(0, 60), callback_data: `avi:${p.ref}` }]), [{ text: "Abrir el chat", url: `https://wa.me/${numero}` }]]
+  );
+}
+
+/**
+ * Laura cargó un aviso: quienes ya habían preguntado por él y quedaron sin inmueble siguen con ese.
+ * Devuelve quiénes son, para decírselo a ella.
+ */
+export async function chatsDelAviso(admin: SupabaseClient, codigo: string, ref: string): Promise<{ numero: string; quien: string; callado: boolean }[]> {
+  const { data } = await admin
+    .from("wa_conversaciones")
+    .select("numero, nombre_perfil, etapa, datos, historial")
+    .gte("actualizado_en", new Date(Date.now() - MES).toISOString());
+  const chats = [];
+  for (const c of (data ?? []) as Conversacion[]) {
+    if (c.datos?.inmueble_ref || !(c.historial ?? []).some((h) => h.de === "persona" && h.texto.match(/\d{6,}/g)?.includes(codigo))) continue;
+    const { data: upd } = await admin.from("wa_conversaciones").update({ datos: { ...(c.datos ?? {}), inmueble_ref: ref } }).eq("numero", c.numero).select("numero");
+    if (upd?.length) chats.push({ numero: c.numero, quien: c.datos?.nombre || c.nombre_perfil || numeroLocal(c.numero), callado: c.etapa === "pausado" });
+  }
+  return chats;
+}
 
 /** El comprador dijo qué días puede ver el inmueble: a Laura solo le falta ponerle hora. */
 async function avisarVisita(numero: string, quien: string, p: Inmueble, datos: Datos, cambio: boolean, ojo: string | null) {
@@ -708,6 +742,11 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
     } else c = { ...c, historial, datos: datosAlLlegar };
 
     if (await pasaElTope(admin, c, texto, nombrePerfil)) return;
+
+    // Vio un aviso que nadie ha enlazado. Si manda el enlace como ejemplo de lo que busca, no se molesta a Laura
+    const suelto = ref ? null : avisoEn(texto);
+    if (suelto && !/\b(busc|parecid|similar|como est[ea]|así)/i.test(texto) && !(await seExcede(admin, [{ clave: claveDe("rafael-aviso", numero), maximo: 2 }])))
+      await avisarSinEnlazar(numero, c.datos?.nombre || nombrePerfil || "Sin nombre", suelto.enlace, todos);
 
     // Preguntar por los datos o decir que no autoriza se contesta siempre igual, y no vale como permiso
     if (PIDE_DATOS.test(texto) || NO_AUTORIZA.test(texto)) {
@@ -963,7 +1002,11 @@ export async function leToca(admin: SupabaseClient, m: MensajeWa, ultimaSalida?:
   const { data } = await admin.from("wa_conversaciones").select("numero").eq("numero", numero).maybeSingle();
   if (data) return true; // ya venía hablando con el asistente
   const texto = m.text?.body ?? "";
-  if (!texto || (!preguntaPorInmueble(texto) && !nombraUno(texto, await inmueblesKyrelo(admin)))) return false;
+  if (!texto) return false;
+  if (!preguntaPorInmueble(texto)) {
+    const todos = await inmueblesKyrelo(admin);
+    if (!nombraUno(texto, todos) && !porAviso(texto, todos)) return false;
+  }
   return !(await laAtiendeLaura(admin, numero, ultimaSalida));
 }
 

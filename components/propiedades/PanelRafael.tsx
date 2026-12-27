@@ -103,6 +103,9 @@ export default function PanelRafael({ propiedad, onCambio }: { propiedad: Propie
       ? "Falta la fecha del certificado de tradición. Sin ella, Rafael no dice que está libre para escriturar ni que no tiene hipoteca."
       : null,
     v.certificado_fecha && dias(v.certificado_fecha) > 30 ? "El certificado de tradición tiene más de 30 días. Saca uno nuevo antes de pautar." : null,
+    (v.avisos ?? "").split("\n").some((l) => l.trim() && !/\d{6}/.test(l.split(/[?#]/)[0]))
+      ? "Uno de los enlaces de los avisos no trae el código del portal. Ábrelo y copia la dirección completa."
+      : null,
     v.lista_escriturar === "no" ? "No está libre para escriturar: no lo pautes hasta resolverlo." : null,
   ].filter(Boolean) as string[];
 

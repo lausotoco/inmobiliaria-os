@@ -83,6 +83,13 @@ export const GRUPOS: { titulo: string; campos: Campo[] }[] = [
     ],
   },
   {
+    titulo: "Sus avisos en portales",
+    campos: [
+      // Sirve para reconocer el inmueble (lib/asistente/inmuebles.ts): no está en paraRafael, así que no viaja a Claude
+      { clave: "avisos", pregunta: "Enlace de cada aviso, uno por línea. Quien escriba desde ahí le llega a Rafael con este inmueble", tipo: "largo", ejemplo: "Ej.: https://www.fincaraiz.com.co/inmueble/123456789" },
+    ],
+  },
+  {
     titulo: "Solo para ti: Rafael no lo recibe",
     campos: [
       { clave: "duenos", pregunta: "A nombre de quién está y si todos firman", tipo: "largo", en: "privado" },
