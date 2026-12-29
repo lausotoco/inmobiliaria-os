@@ -132,15 +132,17 @@ export async function POST(req: NextRequest) {
   let requerimientoId = comprador.requerimiento_id ?? null;
   let clienteId: string | null = null;
   let nombreCliente = comprador.nombre ?? "Comprador";
+  let tope = comprador.requerimiento?.presupuesto_max ?? null;
 
   if (requerimientoId) {
     const { data: r } = await db
       .from("requerimientos")
-      .select("id, cliente_id, clientes(nombre)")
+      .select("id, cliente_id, presupuesto_max, clientes(nombre)")
       .eq("id", requerimientoId)
       .maybeSingle();
     if (!r) return NextResponse.json({ mensaje: "Ese requerimiento no existe." }, { status: 404 });
     clienteId = r.cliente_id;
+    tope = r.presupuesto_max ?? tope;
     const c = r.clientes as unknown as { nombre: string } | { nombre: string }[] | null;
     nombreCliente = (Array.isArray(c) ? c[0]?.nombre : c?.nombre) ?? nombreCliente;
   } else {
@@ -300,9 +302,13 @@ export async function POST(req: NextRequest) {
       (cuerpo.resumen ? `\n\n${esc(cuerpo.resumen)}` : "");
     await telegram(titulo);
 
+    // Cada opción dice para quién es: con varios compradores a la vez, los mensajes quedan mezclados en el chat
+    const para = `Para <b>${esc(nombreCliente)}</b>${tope ? ` · busca hasta ${pesos(Number(tope))}` : ""}`;
+    const primerNombre = nombreCliente.trim().split(/\s+/)[0].slice(0, 14);
     nuevas.sort((a, b) => (b.opcion.nota ?? 0) - (a.opcion.nota ?? 0));
     for (const { match_id, opcion: o } of nuevas) {
       const lineas = [
+        para,
         `<b>${esc(o.titulo)}</b> · nota ${o.nota}${o.fuera ? " · se pasa del presupuesto" : ""}`,
         `${pesos(o.precio)}${o.detalle ? ` · ${esc(o.detalle)}` : ""}`,
       ];
@@ -312,7 +318,7 @@ export async function POST(req: NextRequest) {
       await telegram(lineas.join("\n"), {
         inline_keyboard: [
           [
-            { text: "✅ Al portafolio", callback_data: `opc_ok:${match_id}` },
+            { text: `✅ Para ${primerNombre}`, callback_data: `opc_ok:${match_id}` },
             { text: "✖ No", callback_data: `opc_no:${match_id}` },
           ],
           [{ text: "Ver aviso", url: o.url }],
