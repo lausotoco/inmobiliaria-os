@@ -11,9 +11,12 @@ import { seExcede } from "@/lib/limites";
 import { avisoEn, enlazarAviso, inmueblesKyrelo, paraEscoger, referenciaEn } from "@/lib/asistente/inmuebles";
 import { escaparHtml, vieneDeTelegram } from "@/lib/telegram";
 import { traerFotos } from "@/lib/fotosPortal";
+import { MENSAJE_EJEMPLOS } from "@/lib/asistente/ejemplos";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const MENSAJE_PORTAFOLIO = "Estas son las opciones que encajan con lo que buscas. Marca las que te interesan y las conseguimos por ti.";
 
 // ── Datos NO secretos (pueden vivir aquí sin problema) ──
 const ORG_ID = "00000000-0000-0000-0000-000000000001"; // Mi Inmobiliaria
@@ -517,7 +520,7 @@ export async function POST(req: NextRequest) {
               organization_id: ORG_ID,
               cliente_id: clienteId,
               titulo: "Tu portafolio KYRELO",
-              mensaje_personal: "Estas son las opciones que encajan con lo que buscas. Marca las que te interesan y las conseguimos por ti.",
+              mensaje_personal: MENSAJE_PORTAFOLIO,
               estado: "borrador", // sin mandar, hasta que Laura toque «Mandárselas»
             })
             .select("id, token")
@@ -546,7 +549,10 @@ export async function POST(req: NextRequest) {
         await db.from("matches").update({ estado: "aceptado" }).eq("id", matchId).select("id");
         await marcar("✅ En el portafolio");
         const cuantas = (count ?? 0) + (ei ? 0 : 1);
-        if (!ei) await db.from("portafolios").update({ estado: "borrador" }).eq("id", pf.id).select("id");
+        if (!ei) {
+          await db.from("portafolios").update({ estado: "borrador" }).eq("id", pf.id).select("id");
+          await db.from("portafolios").update({ mensaje_personal: MENSAJE_PORTAFOLIO }).eq("id", pf.id).eq("mensaje_personal", MENSAJE_EJEMPLOS).select("id");
+        }
         const fotos = await traerFotos(db, m.propiedad_id);
         const deFotos = fotos.cuantas > 0
           ? `\nTiene ${fotos.cuantas} fotos. Antes de mandarlo, borra las que muestren el nombre del edificio o la dirección: https://kyrelocorp.com/propiedades/${m.propiedad_id}`

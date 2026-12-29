@@ -41,6 +41,7 @@ export const TOPES = {
   rafaelPersona: 40,
   rafaelTotal: 200,
   rafaelSinTexto: 10,
+  ejemplosDia: 60, // compradores a los que se les buscan casas de ejemplo
 };
 
 /** La red de una conexión. En IPv6 una sola casa tiene millones de direcciones: cuenta el bloque, no cada una. */

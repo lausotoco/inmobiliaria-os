@@ -51,7 +51,7 @@ function portalDe(url: string) {
 }
 
 /** Trae las fotos del aviso a la galería del inmueble. Si ya tiene fotos, no toca nada. */
-export async function traerFotos(admin: SupabaseClient, propiedadId: string): Promise<Fotos> {
+export async function traerFotos(admin: SupabaseClient, propiedadId: string, { maximo = MAX_FOTOS, espera = 12_000 } = {}): Promise<Fotos> {
   try {
     const { data: p } = await admin.from("propiedades").select("id, organization_id, fuente, url_original").eq("id", propiedadId).maybeSingle();
     if (!p || p.fuente !== "portal") return { cuantas: 0 };
@@ -60,15 +60,15 @@ export async function traerFotos(admin: SupabaseClient, propiedadId: string): Pr
     if (count) return { cuantas: count };
     if (!portalDe(p.url_original ?? "")) return { cuantas: 0, motivo: "todavía no sé traerlas de ese portal" };
 
-    const r = await fetch(p.url_original, { redirect: "error", signal: AbortSignal.timeout(12_000) });
+    const r = await fetch(p.url_original, { redirect: "error", signal: AbortSignal.timeout(espera) });
     if (!r.ok) return { cuantas: 0, motivo: r.status === 404 || r.status === 410 ? "el aviso ya no está publicado" : `el portal no abrió el aviso (${r.status})` };
-    const enlaces = fotosDelAviso(p.url_original, await r.text());
+    const enlaces = fotosDelAviso(p.url_original, await r.text()).slice(0, maximo);
     if (enlaces.length === 0) return { cuantas: 0, motivo: "el aviso no muestra fotos" };
 
     const subidas = await Promise.all(
       enlaces.map(async (enlace, orden) => {
         try {
-          const f = await fetch(enlace, { redirect: "error", signal: AbortSignal.timeout(12_000) });
+          const f = await fetch(enlace, { redirect: "error", signal: AbortSignal.timeout(espera) });
           const tipo = (f.headers.get("content-type") ?? "").split(";")[0].trim();
           if (!f.ok || !EXTENSION[tipo]) return null;
           const contenido = await f.arrayBuffer();

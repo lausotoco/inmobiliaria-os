@@ -10,7 +10,7 @@ import { avisarLauraBotones, escaparHtml } from "@/lib/telegram";
 import { FUERA_DE_VENTANA, enviarTexto, numeroLocal } from "@/lib/whatsapp";
 import { seExcede } from "@/lib/limites";
 import { guardarRespuesta } from "@/lib/asistente/inmuebles";
-import { HORA, VENTANA, avisarInteres, conPlata, deDia, esCortesia, guardar, noEscribirle, nombreDe, opcionesDe, pendienteDe, resumenDatos, yaContestado, type Conversacion, type Espera } from "@/lib/asistente/whatsapp";
+import { HORA, VENTANA, avisarInteres, conPlata, deDia, esCortesia, faltaCalificar, guardar, noEscribirle, nombreDe, opcionesDe, pendienteDe, resumenDatos, yaContestado, type Conversacion, type Espera } from "@/lib/asistente/whatsapp";
 
 const DIA = 24 * HORA;
 const zona = { timeZone: "America/Bogota" } as const;
@@ -106,17 +106,19 @@ export async function revisarIntereses(admin: SupabaseClient, ahora = Date.now()
   if (!deDia(ahora)) return 0;
   const { data } = await admin
     .from("portafolio_items")
-    .select("id, portafolios(token, cliente_id, clientes(nombre))")
+    .select("id, propiedad_id, portafolios(token, cliente_id, clientes(nombre))")
     .eq("reaccion", "interesa")
-    .gte("reaccion_at", new Date(ahora - 2 * DIA).toISOString());
+    .gte("reaccion_at", new Date(ahora - 14 * DIA).toISOString()); // una de ejemplo espera a que la persona termine de contar qué busca
   let avisos = 0;
-  for (const it of (data ?? []) as unknown as { id: string; portafolios: { token: string; cliente_id: string; clientes: { nombre: string } | null } | null }[]) {
+  for (const it of (data ?? []) as unknown as { id: string; propiedad_id: string; portafolios: { token: string; cliente_id: string; clientes: { nombre: string } | null } | null }[]) {
     const pf = it.portafolios;
-    if (!pf || (await seExcede(admin, [{ clave: `aviso:interes:${it.id}`, maximo: 1, horas: 24 * 30 }]))) continue;
-    const opcion = (await opcionesDe(admin, pf.cliente_id))?.opciones.find((o) => o.item_id === it.id);
-    if (!opcion) continue;
+    if (!pf) continue;
     const { data: conv } = await admin.from("wa_conversaciones").select("*").eq("cliente_id", pf.cliente_id).maybeSingle();
     const c = conv as Conversacion | null;
+    if (c && faltaCalificar(c, it.propiedad_id)) continue;
+    if (await seExcede(admin, [{ clave: `aviso:interes:${it.id}`, maximo: 1, horas: 24 * 30 }])) continue;
+    const opcion = (await opcionesDe(admin, pf.cliente_id))?.opciones.find((o) => o.item_id === it.id);
+    if (!opcion) continue;
     await avisarInteres({ quien: c ? quienEs(c) : pf.clientes?.nombre ?? "tu comprador", numero: c?.numero ?? null, datos: c?.datos ?? {}, opcion, token: pf.token });
     avisos++;
   }
@@ -162,7 +164,7 @@ export async function parteDelDia(admin: SupabaseClient, ahora = Date.now()): Pr
     }
     if (c.etapa === "buscando" && c.cliente_id && !noEscribirle(c)) {
       const { data: pf } = await admin.from("portafolios").select("estado").eq("cliente_id", c.cliente_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-      const n = (await opcionesDe(admin, c.cliente_id))?.opciones.length ?? 0;
+      const n = (await opcionesDe(admin, c.cliente_id))?.opciones.filter((o) => !c.datos?.ejemplos?.includes(o.propiedad_id)).length ?? 0; // las de ejemplo no cuentan
       if (!n) sinOpciones.push(`${escaparHtml(quienEs(c))}: ${escaparHtml(resumenDatos(c.datos ?? {}))}`);
       else if (pf?.estado === "borrador") {
         sinMandar.push(`${escaparHtml(quienEs(c))}: ${n} ${n === 1 ? "opción" : "opciones"}`);
