@@ -27,8 +27,8 @@ export default function Carrusel({
 
   if (imagenes.length === 0) {
     return (
-      <div className="flex aspect-[4/3] w-full items-center justify-center bg-neutral-100 text-5xl text-neutral-300">
-        ⌂
+      <div className="flex aspect-[4/3] w-full items-center justify-center bg-neutral-100 px-8 text-center text-[13px] text-neutral-500">
+        Estamos consiguiendo las fotos de este inmueble.
       </div>
     );
   }

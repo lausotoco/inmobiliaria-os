@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizarTelefono } from "@/lib/telefono";
+import { traerFotos } from "@/lib/fotosPortal";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -195,6 +196,7 @@ export async function POST(req: NextRequest) {
   const nuevas: { match_id: string; opcion: Opcion }[] = [];
   let repetidas = 0;
   let bajaronPrecio = 0;
+  let conFotos = 0; // las que ya estaban en el portafolio y les faltaban las fotos
 
   for (const o of opciones) {
     if (!o.url || !o.titulo) continue;
@@ -267,6 +269,7 @@ export async function POST(req: NextRequest) {
       if (m.estado === "sugerido") {
         await db.from("matches").update({ score, explicacion, ojo: o.ojo ?? null }).eq("id", m.id).select("id");
       }
+      if (m.estado === "aceptado" && (await traerFotos(db, propiedadId)).cuantas > 0) conFotos++;
       continue;
     }
     const { data: nuevo, error: em } = await db
@@ -325,5 +328,6 @@ export async function POST(req: NextRequest) {
     nuevas: nuevas.length,
     repetidas,
     bajaron_precio: bajaronPrecio,
+    con_fotos: conFotos,
   });
 }

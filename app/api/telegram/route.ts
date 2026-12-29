@@ -10,6 +10,7 @@ import { seguirAparte } from "@/lib/aparte";
 import { seExcede } from "@/lib/limites";
 import { avisoEn, enlazarAviso, inmueblesKyrelo, paraEscoger, referenciaEn } from "@/lib/asistente/inmuebles";
 import { escaparHtml, vieneDeTelegram } from "@/lib/telegram";
+import { traerFotos } from "@/lib/fotosPortal";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -546,11 +547,15 @@ export async function POST(req: NextRequest) {
         await marcar("✅ En el portafolio");
         const cuantas = (count ?? 0) + (ei ? 0 : 1);
         if (!ei) await db.from("portafolios").update({ estado: "borrador" }).eq("id", pf.id).select("id");
+        const fotos = await traerFotos(db, m.propiedad_id);
+        const deFotos = fotos.cuantas > 0
+          ? `\nTiene ${fotos.cuantas} fotos. Antes de mandarlo, borra las que muestren el nombre del edificio o la dirección: https://kyrelocorp.com/propiedades/${m.propiedad_id}`
+          : fotos.motivo ? `\nQuedó sin fotos: ${escaparHtml(fotos.motivo)}. Las puedes subir aquí: https://kyrelocorp.com/propiedades/${m.propiedad_id}` : "";
         await enviar(
           chatId,
           ei
             ? `Esa ya estaba en el portafolio de ${escaparHtml(nombre)}.`
-            : `En el portafolio de ${escaparHtml(nombre)}: ${cuantas === 1 ? "1 opción" : `${cuantas} opciones`}. Todavía no se lo he mandado: cuando termines de escoger, toca el botón y le llega un solo mensaje.\nhttps://kyrelocorp.com/p/${pf.token}`,
+            : `En el portafolio de ${escaparHtml(nombre)}: ${cuantas === 1 ? "1 opción" : `${cuantas} opciones`}. Todavía no se lo he mandado: cuando termines de escoger, toca el botón y le llega un solo mensaje.${deFotos}\nhttps://kyrelocorp.com/p/${pf.token}`,
           ei ? undefined : { inline_keyboard: [[{ text: cuantas === 1 ? "Mandársela" : `Mandarle las ${cuantas}`, callback_data: `pf_env:${clienteId}` }]] }
         );
         return NextResponse.json({ ok: true });
