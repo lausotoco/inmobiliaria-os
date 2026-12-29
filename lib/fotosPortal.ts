@@ -6,15 +6,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 const MAX_FOTOS = 20; // hay avisos que ponen primero las zonas comunes y de últimas el apartamento
 const MAX_PESO = 1_500_000;
-const PORTAL = "www.fincaraiz.com.co";
-// El portal guarda sus fotos en estos sitios. Lo que no venga de ahí no se descarga.
+// Fincaraíz guarda sus fotos en estos sitios. Lo que no venga de ahí no se descarga.
 const FOTO = /^https:\/\/cdn\d+\.(?:infocasas\.com\.uy|fincaraiz\.com\.co)\/repo\/img\/([\w-]+\.(?:jpe?g|png|webp))$/i;
-const EXTENSION: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const EXTENSION: Record<string, string> = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 export type Fotos = { cuantas: number; motivo?: string };
 
 /** Los enlaces de las fotos de un aviso, en su orden y en tamaño liviano (unos 60 KB cada una). */
-export function fotosDelAviso(html: string): string[] {
+export function fotosDelAviso(url: string, html: string): string[] {
+  return portalDe(url) === "metrocuadrado" ? deMetrocuadrado(url, html) : deFincaraiz(html);
+}
+
+/** Metrocuadrado nombra cada foto con el código del aviso, que es lo último del enlace. Traen su
+ *  marca de agua y así se muestran: no se les quita. */
+function deMetrocuadrado(url: string, html: string): string[] {
+  const codigo = new URL(url).pathname.split("/").filter(Boolean).pop() ?? "";
+  if (!/^[A-Za-z0-9-]+$/.test(codigo)) return [];
+  const nombres = [...html.matchAll(new RegExp(`/${codigo}/(${codigo}_\\d+)_x\\.jpg`, "g"))].map((m) => m[1]);
+  return [...new Set(nombres)].slice(0, MAX_FOTOS).map((n) => `https://multimedia.metrocuadrado.com/${codigo}/${n}_x.jpg`);
+}
+
+function deFincaraiz(html: string): string[] {
   const bloque = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
   if (!bloque) return [];
   try {
@@ -27,12 +39,14 @@ export function fotosDelAviso(html: string): string[] {
   }
 }
 
-function esDelPortal(url: string): boolean {
+const PORTALES: Record<string, "fincaraiz" | "metrocuadrado"> = { "www.fincaraiz.com.co": "fincaraiz", "www.metrocuadrado.com": "metrocuadrado" };
+
+function portalDe(url: string) {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && u.hostname === PORTAL;
+    return u.protocol === "https:" ? PORTALES[u.host] ?? null : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -44,11 +58,11 @@ export async function traerFotos(admin: SupabaseClient, propiedadId: string): Pr
     const { count, error } = await admin.from("propiedad_imagenes").select("id", { count: "exact", head: true }).eq("propiedad_id", propiedadId);
     if (error) return { cuantas: 0, motivo: "no pude revisar la galería" };
     if (count) return { cuantas: count };
-    if (!esDelPortal(p.url_original ?? "")) return { cuantas: 0, motivo: "todavía no sé traerlas de ese portal" };
+    if (!portalDe(p.url_original ?? "")) return { cuantas: 0, motivo: "todavía no sé traerlas de ese portal" };
 
     const r = await fetch(p.url_original, { redirect: "error", signal: AbortSignal.timeout(12_000) });
     if (!r.ok) return { cuantas: 0, motivo: r.status === 404 || r.status === 410 ? "el aviso ya no está publicado" : `el portal no abrió el aviso (${r.status})` };
-    const enlaces = fotosDelAviso(await r.text());
+    const enlaces = fotosDelAviso(p.url_original, await r.text());
     if (enlaces.length === 0) return { cuantas: 0, motivo: "el aviso no muestra fotos" };
 
     const subidas = await Promise.all(
@@ -60,7 +74,7 @@ export async function traerFotos(admin: SupabaseClient, propiedadId: string): Pr
           const contenido = await f.arrayBuffer();
           if (contenido.byteLength === 0 || contenido.byteLength > MAX_PESO) return null;
           const ruta = `${propiedadId}/${randomUUID()}.${EXTENSION[tipo]}`;
-          const { error: es } = await admin.storage.from("propiedades").upload(ruta, contenido, { contentType: tipo });
+          const { error: es } = await admin.storage.from("propiedades").upload(ruta, contenido, { contentType: tipo === "image/jpg" ? "image/jpeg" : tipo });
           if (es) {
             console.error("fotos del portal: no se pudo guardar", es.message);
             return null;
