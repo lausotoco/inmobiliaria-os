@@ -555,7 +555,7 @@ export async function POST(req: NextRequest) {
         }
         const fotos = await traerFotos(db, m.propiedad_id);
         const deFotos = fotos.cuantas > 0
-          ? `\nTiene ${fotos.cuantas} fotos. Antes de mandarlo, borra las que muestren el nombre del edificio o la dirección: https://kyrelocorp.com/propiedades/${m.propiedad_id}`
+          ? `\nTiene ${fotos.cuantas} fotos. Antes de mandarlo, borra las que muestren el nombre del edificio, la dirección o el teléfono de la inmobiliaria: https://kyrelocorp.com/propiedades/${m.propiedad_id}`
           : fotos.motivo ? `\nQuedó sin fotos: ${escaparHtml(fotos.motivo)}. Las puedes subir aquí: https://kyrelocorp.com/propiedades/${m.propiedad_id}` : "";
         await enviar(
           chatId,
