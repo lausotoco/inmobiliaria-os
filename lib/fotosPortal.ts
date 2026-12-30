@@ -50,8 +50,17 @@ function portalDe(url: string) {
   }
 }
 
+// Las fotos pesadas las entrega desde aquí: es el único salto que se sigue
+const ALMACEN = "https://s3.us-west-2.amazonaws.com/infocasas.s3.oregon/repo/img/";
+
+export async function pedirFoto(enlace: string, signal: AbortSignal): Promise<Response> {
+  const r = await fetch(enlace, { redirect: "manual", signal });
+  const salto = r.status >= 300 && r.status < 400 ? r.headers.get("location") ?? "" : "";
+  return salto.startsWith(ALMACEN) ? fetch(salto, { redirect: "error", signal }) : r;
+}
+
 /** Trae las fotos del aviso a la galería del inmueble. Si ya tiene fotos, no toca nada. */
-export async function traerFotos(admin: SupabaseClient, propiedadId: string, { maximo = MAX_FOTOS, espera = 12_000 } = {}): Promise<Fotos> {
+export async function traerFotos(admin: SupabaseClient, propiedadId: string, { maximo = MAX_FOTOS, espera = 12_000, primera = "" } = {}): Promise<Fotos> {
   try {
     const { data: p } = await admin.from("propiedades").select("id, organization_id, fuente, url_original").eq("id", propiedadId).maybeSingle();
     if (!p || p.fuente !== "portal") return { cuantas: 0 };
@@ -62,13 +71,14 @@ export async function traerFotos(admin: SupabaseClient, propiedadId: string, { m
 
     const r = await fetch(p.url_original, { redirect: "error", signal: AbortSignal.timeout(espera) });
     if (!r.ok) return { cuantas: 0, motivo: r.status === 404 || r.status === 410 ? "el aviso ya no está publicado" : `el portal no abrió el aviso (${r.status})` };
-    const enlaces = fotosDelAviso(p.url_original, await r.text()).slice(0, maximo);
+    const todas = fotosDelAviso(p.url_original, await r.text());
+    const enlaces = (todas.includes(primera) ? [primera, ...todas.filter((x) => x !== primera)] : todas).slice(0, maximo);
     if (enlaces.length === 0) return { cuantas: 0, motivo: "el aviso no muestra fotos" };
 
     const subidas = await Promise.all(
       enlaces.map(async (enlace, orden) => {
         try {
-          const f = await fetch(enlace, { redirect: "error", signal: AbortSignal.timeout(espera) });
+          const f = await pedirFoto(enlace, AbortSignal.timeout(espera));
           const tipo = (f.headers.get("content-type") ?? "").split(";")[0].trim();
           if (!f.ok || !EXTENSION[tipo]) return null;
           const contenido = await f.arrayBuffer();

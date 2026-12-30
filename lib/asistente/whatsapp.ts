@@ -55,6 +55,7 @@ export type Datos = {
   despedido?: boolean | null;                // pidió que no le escriban o no autorizó sus datos. Si vuelve a escribir, se le atiende
   no_escribir?: boolean | null;              // pidió que no le escriban: solo se quita si vuelve a escribir
   ejemplos?: string[] | null;                // las casas de ejemplo que ya se le mostraron (lib/asistente/ejemplos.ts)
+  buscando?: string | null;                  // desde cuándo busca las casas de ejemplo
   completo?: boolean | null;                 // ya contó todo lo del requerimiento, aunque falte su permiso para guardarlo
   no_autorizo?: string | null;               // cuándo dijo que no autorizaba: lo que vio antes de eso ya no vale como permiso
 };
@@ -499,7 +500,7 @@ const diaDe = (d: Date) => d.toLocaleDateString("es-CO", { timeZone: "America/Bo
 export async function decidir(c: Conversacion, opciones: Opcion[] | null, vitrina: Vitrina | null = null, foto: Foto | null = null, debemosVisita = false, hayEjemplos = false): Promise<Decision | { fallo: string }> {
   const llave = process.env.ANTHROPIC_API_KEY;
   if (!llave) return { fallo: "falta ANTHROPIC_API_KEY en Netlify" };
-  const { anuncio, visita_avisada, datos_avisados, espera, despedido, no_escribir, completo, no_autorizo, ejemplos, ...datos } = c.datos ?? {};
+  const { anuncio, visita_avisada, datos_avisados, espera, despedido, no_escribir, completo, no_autorizo, ejemplos, buscando, ...datos } = c.datos ?? {};
   const dias = diasSinEscribir(c.historial);
   const estado = {
     hoy: diaDe(new Date()),
@@ -922,12 +923,20 @@ export async function atenderPersona(admin: SupabaseClient, m: MensajeWa, nombre
     if (espera > 0) {
       await new Promise((r) => setTimeout(r, espera));
       c = await cargar(admin, numero, nombrePerfil);
+      // Rafael le está buscando casas por lo que dijo antes: primero sale eso y después se contesta este
+      for (let i = 0; i < 12 && sigueVigente(c, ahora) && estaBuscando(c); i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        c = await cargar(admin, numero, nombrePerfil);
+      }
       if (!sigueVigente(c, ahora)) return; // escribió algo más (contesta ese) o Laura ya entró
       inmuebles = conversables(todos, texto, anuncio, c.datos?.inmueble_ref);
     } else c = { ...c, etapa, historial, datos: datosAlLlegar };
     await responder(admin, c, { texto, ahora, referencia: m.id, nombrePerfil, todos, inmuebles, reconocido: !!ref, foto: foto ?? null });
   });
 }
+
+/** Con una hora, por si la búsqueda se cayó a la mitad: a los 60 segundos ya no cuenta. */
+const estaBuscando = (c: Conversacion) => !!c.datos?.buscando && Date.now() - Date.parse(c.datos.buscando) < 60_000;
 
 type Contexto = { texto: string; ahora: string; referencia: string; nombrePerfil: string; todos: Inmueble[]; inmuebles: Inmueble[]; reconocido: boolean; foto: Foto | null };
 
@@ -1054,11 +1063,24 @@ async function responder(admin: SupabaseClient, alEntrar: Conversacion, x: Conte
     let clienteId = c.cliente_id;
     let requerimientoId = c.requerimiento_id;
     // Cuáles ejemplos van lo decide el código, con la zona y el precio que dijo. En inglés no van: están en español
-    // Si Claude se demoró mucho, no se le suma la búsqueda. El tope del día cuida el espacio de las fotos y al portal
-    const buscaEjemplos = pideEjemplos(d.respuesta) && hayEjemplos && !inmueble && (rol ?? "comprador") === "comprador" && !d.no_mas && !d.pasar_a_laura && !enIngles(d.respuesta) && !!queBuscar(datos) && Date.now() - Date.parse(ahora) < 35_000;
-    const van = buscaEjemplos && !(await seExcede(admin, [{ clave: "rafael-ejemplos", maximo: TOPES.ejemplosDia }, { clave: claveDe("rafael-ejemplos", numero), maximo: 3 }]))
-      ? await prepararEjemplos(admin, datos, async () => clienteId ?? (await crearCliente(admin, { ...c, rol: "comprador", datos }, "Llegó por el asistente de WhatsApp. Vio casas de ejemplo; falta que termine de contar qué busca.")))
-      : null;
+    // La plataforma corta a los 60 segundos: a los 52 ya hay que estar contestando, con ejemplos o sin ellos. El tope del día cuida el espacio de las fotos y al portal
+    const buscaEjemplos = pideEjemplos(d.respuesta) && hayEjemplos && !inmueble && (rol ?? "comprador") === "comprador" && !d.no_mas && !d.pasar_a_laura && !enIngles(d.respuesta) && !!queBuscar(datos) && Date.now() - Date.parse(ahora) < 20_000;
+    let van: Awaited<ReturnType<typeof prepararEjemplos>> = null;
+    if (buscaEjemplos && !(await seExcede(admin, [{ clave: "rafael-ejemplos", maximo: TOPES.ejemplosDia }, { clave: claveDe("rafael-ejemplos", numero), maximo: 3 }]))) {
+      // Puede tomar casi un minuto. Si la persona escribe entre tanto, ese mensaje espera a que salga este (atenderPersona)
+      await admin.from("wa_conversaciones").update({ datos: { ...(c.datos ?? {}), buscando: new Date().toISOString() } }).eq("numero", numero).select("numero");
+      await mostrarEscribiendo(x.referencia);
+      const sigue = setInterval(() => void mostrarEscribiendo(x.referencia), 20_000); // WhatsApp quita el «escribiendo…» a los 25 segundos
+      van = await prepararEjemplos(admin, datos, async () => clienteId ?? (await crearCliente(admin, { ...c, rol: "comprador", datos }, "Llegó por el asistente de WhatsApp. Vio casas de ejemplo; falta que termine de contar qué busca.")), Date.parse(ahora) + 52_000);
+      clearInterval(sigue);
+      datos.buscando = null;
+      const chat = await cargar(admin, numero, nombrePerfil);
+      if (chat.etapa === "pausado") {
+        // Laura entró mientras buscaba: no se le escribe encima. El portafolio queda guardado en la ficha
+        await guardar(admin, chat, { datos: { ...(chat.datos ?? {}), buscando: null, ...(van ? { ejemplos: van.ids } : {}) }, autorizo_datos: conPrueba, ...(van ? { cliente_id: van.cliente_id } : {}) });
+        return;
+      }
+    }
     let respuesta = ponerEjemplos(d.respuesta, van ? { cuantos: van.ids.length, enlace: `${SITIO}/p/${van.token}` } : null);
     if (van) {
       datos.ejemplos = van.ids;
